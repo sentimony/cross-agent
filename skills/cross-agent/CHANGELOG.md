@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.15 - 2026-12-01
+
+1. An unclosed quote in the outer invocation tokens (agent, model, effort, flags) now says so
+   and that the task text is not the cause; an apostrophe in the task text is accepted.
+2. `run --dry-run` adds `session` to each available recipient: `action` (`resume`, `new`,
+   `blocked`), `reason`, `task`, `session_id`, `cli_session_id` and `earlier_runs`, read from
+   the registry without writing it (`preview_session` shares its decision code with
+   `select_session`).
+3. `SKILL.md` notes that a review of a new target starts a new task (`--task new`).
+
 ## 0.0.14 - 2026-11-21
 
 1. `protocol.md` gains a "Result JSON" section: where the answer text (`results[i].output`),

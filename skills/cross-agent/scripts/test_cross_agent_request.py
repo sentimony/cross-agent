@@ -67,6 +67,12 @@ class RequestTests(unittest.TestCase):
                     r.parse_request(text, file_text)
                 self.assertTrue(str(ctx.exception).endswith(': ' + r.FORM_HINT), str(ctx.exception))
 
+    def test_unclosed_quote_names_the_outer_tokens(self):
+        with self.assertRaisesRegex(ValueError, 'outer invocation tokens .*not in the task text'):
+            r.parse_request('claude "opus [review it]')
+        self.assertEqual(r.parse_request("[don't stop, it's fine] claude").assignment, "don't stop, it's fine")
+        self.assertEqual(r.parse_request("claude opus low [don't stop]").assignment, "don't stop")
+
     def test_flags_outside(self):
         req = r.parse_request('--task task-1 [skill --new --auto] --session session-1 codex')
         self.assertEqual((req.task_selector, req.session_selector, req.new_session),

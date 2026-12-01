@@ -154,6 +154,32 @@ class RunTests(CliFixture):
         self.assertIn('codex no-network: sandbox workspace-write, no network, no write access to .git',
                       doc['warnings'])
 
+    def test_dry_run_reports_the_session_a_run_would_continue(self):
+        result, doc = self.run_cli('run', '--dry-run', *self.brief(), 'codex sol low')
+        self.assertEqual(doc['recipients'][0]['session'],
+                         {'action': 'new', 'reason': 'NEW_SESSION', 'task': 'new', 'session_id': None,
+                          'cli_session_id': None, 'earlier_runs': 0})
+        self.assertFalse((self.state() / 'registry').exists())
+        result, run = self.run_cli('run', *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        registry = self.state() / 'registry' / 'registry.json'
+        before = registry.read_bytes()
+        result, doc = self.run_cli('run', '--dry-run', *self.brief(), 'codex sol low')
+        session = doc['recipients'][0]['session']
+        self.assertEqual((session['action'], session['reason'], session['earlier_runs']), ('resume', 'RESUME', 1))
+        self.assertEqual(session['session_id'], run['results'][0]['session_id'])
+        self.assertEqual(session['task'], run['results'][0]['task_id'])
+        self.assertTrue(session['cli_session_id'])
+        for flag in (('--new',), ('--task', 'new')):
+            result, doc = self.run_cli('run', '--dry-run', *flag, *self.brief(), 'codex sol low')
+            session = doc['recipients'][0]['session']
+            self.assertEqual((session['action'], session['earlier_runs']), ('new', 0), flag)
+        self.assertEqual(registry.read_bytes(), before)
+
+    def test_dry_run_reports_a_blocked_selection(self):
+        result, doc = self.run_cli('run', '--dry-run', '--task', 'nope', *self.brief(), 'codex sol low')
+        self.assertEqual(doc['recipients'][0]['session'], {'action': 'blocked', 'reason': 'UNKNOWN_TASK'})
+
     def test_identical_recipients_are_blocked_before_any_launch(self):
         result, doc = self.run_cli('run', '--mode', 'read-only', *self.brief(), 'codex sol low codex sol low')
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)

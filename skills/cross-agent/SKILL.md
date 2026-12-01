@@ -2,7 +2,7 @@
 name: cross-agent
 description: Delegate a consultation, second opinion or installed-skill run to another agent CLI, keeping compatible sessions. Use when the user asks a different agent CLI for one of these. Review policy comes from an installed owner adapter.
 metadata:
-  version: "0.0.14"
+  version: "0.0.15"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
 argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run]"
@@ -85,8 +85,9 @@ The host owns permissions, task classification, installed sources and session id
 
 2. Keep a stable conversation ID, canonical repository/issue identity, private registry
    and artifact roots (directories created with `mkdir -m 700`, see
-   [protocol.md](protocol.md)). `--task new` separates a task; `--new`
-   refreshes only its session. Explicit `--session` has exactly one recipient.
+   [protocol.md](protocol.md)). `--task new` separates a task (a review of a new target
+   starts a new task: pass `--task new`); `--new` refreshes only its session. Explicit
+   `--session` has exactly one recipient.
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID. Open

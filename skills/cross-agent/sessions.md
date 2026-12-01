@@ -68,6 +68,8 @@
 
 1. `--dry-run` resolves agent, model, effort, role, profile and `granted` for each
    recipient without running anything: no registry, artifacts or processes are created.
+   It also reports per recipient the task and provider session a run would continue and the
+   number of earlier runs, or that a new task or session starts (`--new`, `--task new`).
    The exit code is 1 when a recipient is unavailable.
 2. Without `--host-context` the launcher reads `<state>/host.json` (created by `init-host`,
    mode 0600) or builds a default host JSON. `<state>` is

@@ -360,82 +360,104 @@ def _registry(context):
         os.close(directory)
 
 
-def select_session(request, task_context, agent, role, profile):
-    """Select metadata only; reserve_session must win before starting a process."""
-    ctx = task_context
-    if role not in ('review', 'consultation', 'execution') or not profile_matches_role(role, profile):
-        raise StateError('INVALID_ROLE_PROFILE')
+def _decide(data, request, ctx, agent, role, profile):
+    """Decide on a registry document in memory; the caller owns persistence."""
     profile = canonical_profile(profile)
     if role == 'consultation' and ctx.preserve_review_role:
         role = 'review'
+
     def blocked(reason, task=None):
         return SessionDecision('BLOCKED', reason, task)
-    with _registry(ctx) as data:
-        tasks = data['tasks']
-        selector = request.task_selector
-        if selector and selector != 'new':
-            if selector not in tasks:
-                return blocked('UNKNOWN_TASK')
-            candidates = [selector]
-        elif selector == 'new':
-            candidates = []
-        elif request.session_selector:
-            selected = data['sessions'].get(request.session_selector)
-            if selected is None:
-                return blocked('UNKNOWN_SESSION')
-            candidates = [selected['task_id']]
-        elif ctx.canonical_issue:
-            candidates = [key for key, value in tasks.items()
-                          if value['repo'] == ctx.repo and value['canonical_issue'] == ctx.canonical_issue]
-        else:
-            candidates = list(ctx.active_task_ids or data['conversations'].get(ctx.conversation_id, []))
-        if any(task not in tasks for task in candidates):
+    tasks = data['tasks']
+    selector = request.task_selector
+    if selector and selector != 'new':
+        if selector not in tasks:
             return blocked('UNKNOWN_TASK')
-        if len(candidates) > 1:
-            return blocked('AMBIGUOUS_TASK')
-        if candidates:
-            task_id = candidates[0]
-            task = tasks[task_id]
-            if task['repo'] != ctx.repo:
-                return blocked('REPO_MISMATCH', task_id)
-            if ctx.canonical_issue and task['canonical_issue'] != ctx.canonical_issue:
-                return blocked('ISSUE_MISMATCH', task_id)
-        else:
-            issue = None if selector == 'new' else ctx.canonical_issue
-            task_id = ('issue:' + quote(json.dumps([ctx.repo, issue], separators=(',', ':')), safe='')
-                       if issue else str(uuid.uuid4()))
-            tasks[task_id] = {'task_id': task_id, 'repo': ctx.repo, 'canonical_issue': issue}
-        key = dict(task_id=task_id, repo=ctx.repo, family=agent.family, model=agent.model,
-                   effort=agent.effort, role=role, profile=profile)
-        sessions = data['sessions']
-        compatible = [s for s in sessions.values() if all(_field(s, k) == v for k, v in key.items())]
-        if request.session_selector:
-            selected = sessions.get(request.session_selector)
-            if selected is None:
-                return blocked('UNKNOWN_SESSION', task_id)
-            if selected not in compatible:
-                return blocked('INCOMPATIBLE_SESSION', task_id)
-            compatible = [selected]
-        if not request.new_session and len(compatible) > 1:
-            return blocked('AMBIGUOUS_SESSION', task_id)
-        data['conversations'][ctx.conversation_id] = [task_id]
-        if compatible and not request.new_session:
-            session = compatible[0]
-            if session.get('provider_conflicts'):
-                return blocked('PROVIDER_SESSION_QUARANTINED', task_id)
-            return SessionDecision('READY', 'RESUME', task_id, session['session_id'], True,
-                                   session.get('cli_session_id'), agent.family, agent.model,
-                                   agent.effort, role, profile)
-        reason = 'EXPLICIT_NEW' if request.new_session else 'NEW_SESSION'
-        siblings = [s for s in sessions.values() if s['task_id'] == task_id and s['family'] == agent.family]
-        if siblings and not request.new_session:
-            changed = [k.upper() for k in ('model', 'effort', 'role', 'profile')
-                       if all(_field(s, k) != key[k] for s in siblings)]
-            reason = 'CHANGED_' + '_'.join(changed) if changed else 'NEW_SESSION'
-        sid = str(uuid.uuid4())
-        sessions[sid] = dict(key, session_id=sid, cli_session_id=None, status='idle', runs=[])
-        return SessionDecision('READY', reason, task_id, sid, False, None,
-                               agent.family, agent.model, agent.effort, role, profile)
+        candidates = [selector]
+    elif selector == 'new':
+        candidates = []
+    elif request.session_selector:
+        selected = data['sessions'].get(request.session_selector)
+        if selected is None:
+            return blocked('UNKNOWN_SESSION')
+        candidates = [selected['task_id']]
+    elif ctx.canonical_issue:
+        candidates = [key for key, value in tasks.items()
+                      if value['repo'] == ctx.repo and value['canonical_issue'] == ctx.canonical_issue]
+    else:
+        candidates = list(ctx.active_task_ids or data['conversations'].get(ctx.conversation_id, []))
+    if any(task not in tasks for task in candidates):
+        return blocked('UNKNOWN_TASK')
+    if len(candidates) > 1:
+        return blocked('AMBIGUOUS_TASK')
+    if candidates:
+        task_id = candidates[0]
+        task = tasks[task_id]
+        if task['repo'] != ctx.repo:
+            return blocked('REPO_MISMATCH', task_id)
+        if ctx.canonical_issue and task['canonical_issue'] != ctx.canonical_issue:
+            return blocked('ISSUE_MISMATCH', task_id)
+    else:
+        issue = None if selector == 'new' else ctx.canonical_issue
+        task_id = ('issue:' + quote(json.dumps([ctx.repo, issue], separators=(',', ':')), safe='')
+                   if issue else str(uuid.uuid4()))
+        tasks[task_id] = {'task_id': task_id, 'repo': ctx.repo, 'canonical_issue': issue}
+    key = dict(task_id=task_id, repo=ctx.repo, family=agent.family, model=agent.model,
+               effort=agent.effort, role=role, profile=profile)
+    sessions = data['sessions']
+    compatible = [s for s in sessions.values() if all(_field(s, k) == v for k, v in key.items())]
+    if request.session_selector:
+        selected = sessions.get(request.session_selector)
+        if selected is None:
+            return blocked('UNKNOWN_SESSION', task_id)
+        if selected not in compatible:
+            return blocked('INCOMPATIBLE_SESSION', task_id)
+        compatible = [selected]
+    if not request.new_session and len(compatible) > 1:
+        return blocked('AMBIGUOUS_SESSION', task_id)
+    data['conversations'][ctx.conversation_id] = [task_id]
+    if compatible and not request.new_session:
+        session = compatible[0]
+        if session.get('provider_conflicts'):
+            return blocked('PROVIDER_SESSION_QUARANTINED', task_id)
+        return SessionDecision('READY', 'RESUME', task_id, session['session_id'], True,
+                               session.get('cli_session_id'), agent.family, agent.model,
+                               agent.effort, role, profile)
+    reason = 'EXPLICIT_NEW' if request.new_session else 'NEW_SESSION'
+    siblings = [s for s in sessions.values() if s['task_id'] == task_id and s['family'] == agent.family]
+    if siblings and not request.new_session:
+        changed = [k.upper() for k in ('model', 'effort', 'role', 'profile')
+                   if all(_field(s, k) != key[k] for s in siblings)]
+        reason = 'CHANGED_' + '_'.join(changed) if changed else 'NEW_SESSION'
+    sid = str(uuid.uuid4())
+    sessions[sid] = dict(key, session_id=sid, cli_session_id=None, status='idle', runs=[])
+    return SessionDecision('READY', reason, task_id, sid, False, None,
+                           agent.family, agent.model, agent.effort, role, profile)
+
+
+def _validated(role, profile):
+    if role not in ('review', 'consultation', 'execution') or not profile_matches_role(role, profile):
+        raise StateError('INVALID_ROLE_PROFILE')
+
+
+def select_session(request, task_context, agent, role, profile):
+    """Select metadata only; reserve_session must win before starting a process."""
+    _validated(role, profile)
+    with _registry(task_context) as data:
+        return _decide(data, request, task_context, agent, role, profile)
+
+
+def preview_session(request, task_context, agent, role, profile):
+    """The decision select_session would take now, computed on a copy of a lock-free
+    snapshot: nothing is created or written. Returns (decision, runs, new_task): runs is the
+    number of earlier runs of the session that would be resumed (0 for a new one) and
+    new_task tells that the task is not in the registry yet."""
+    _validated(role, profile)
+    snapshot = read_registry(task_context)
+    data = json.loads(json.dumps(snapshot))
+    decision = _decide(data, request, task_context, agent, role, profile)
+    runs = len(data['sessions'][decision.session_id]['runs']) if decision.resume else 0
+    return decision, runs, decision.task_id is not None and decision.task_id not in snapshot['tasks']
 
 
 def adopt_session(context, agent, cli_session_id):
