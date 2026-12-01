@@ -176,6 +176,15 @@ class RunTests(CliFixture):
             self.assertEqual((session['action'], session['earlier_runs']), ('new', 0), flag)
         self.assertEqual(registry.read_bytes(), before)
 
+    def test_dry_run_decides_recipients_in_order_like_a_run(self):
+        result, doc = self.run_cli('run', '--dry-run', '--mode', 'read-only', *self.brief(),
+                                   'codex sol low codex sol medium')
+        first, second = (r['session'] for r in doc['recipients'])
+        self.assertEqual((first['action'], first['reason'], first['task']), ('new', 'NEW_SESSION', 'new'))
+        self.assertEqual((second['action'], second['reason'], second['task']),
+                         ('new', 'CHANGED_EFFORT', 'new'))
+        self.assertFalse((self.state() / 'registry').exists())
+
     def test_dry_run_reports_a_blocked_selection(self):
         result, doc = self.run_cli('run', '--dry-run', '--task', 'nope', *self.brief(), 'codex sol low')
         self.assertEqual(doc['recipients'][0]['session'], {'action': 'blocked', 'reason': 'UNKNOWN_TASK'})

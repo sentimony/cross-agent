@@ -70,6 +70,8 @@ class RequestTests(unittest.TestCase):
     def test_unclosed_quote_names_the_outer_tokens(self):
         with self.assertRaisesRegex(ValueError, 'outer invocation tokens .*not in the task text'):
             r.parse_request('claude "opus [review it]')
+        with self.assertRaisesRegex(ValueError, 'trailing backslash in the outer invocation tokens'):
+            r.parse_request('claude opus [review it] \\')
         self.assertEqual(r.parse_request("[don't stop, it's fine] claude").assignment, "don't stop, it's fine")
         self.assertEqual(r.parse_request("claude opus low [don't stop]").assignment, "don't stop")
 

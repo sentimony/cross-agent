@@ -2,12 +2,12 @@
 
 ## 0.0.15 - 2026-12-01
 
-1. `cross-agent` 0.0.15: an unclosed quote in the outer invocation tokens (agent, model,
-   effort, flags) is reported as such, not as a problem in the task text (an apostrophe in the
-   task text is fine). `run --dry-run` prints per recipient the task and provider session a run
-   would continue and the number of earlier runs, or that a new task or session starts,
-   without creating or changing state. `SKILL.md` says a review of a new target starts a new
-   task (`--task new`). Issues skills-aiassist#192 and #196.
+1. `cross-agent` 0.0.15: an unclosed quote or a trailing backslash in the outer invocation
+   tokens (agent, model, effort, flags) is reported as such, not as a problem in the task text
+   (an apostrophe in the task text is fine). `run --dry-run` prints per recipient the task
+   and provider session a run would continue and the number of earlier runs, or that a new
+   task or session starts, without creating or changing state. `SKILL.md` says a review of
+   a new target starts a new task (`--task new`). Issues skills-aiassist#192 and #196.
 2. The three platform manifests carry `0.0.15`.
 
 ## 0.0.14 - 2026-11-21

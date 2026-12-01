@@ -136,8 +136,9 @@ def _parse_request(text, assignment_file_text):
         raise ValueError('assignment contains NUL')
     try:
         tokens = shlex.split(outer)
-    except ValueError:
-        raise ValueError('unclosed quote in the outer invocation tokens (agent, model, effort, flags), '
+    except ValueError as exc:
+        problem = 'unclosed quote' if 'quotation' in str(exc) else 'trailing backslash'
+        raise ValueError(problem + ' in the outer invocation tokens (agent, model, effort, flags), '
                          'not in the task text: ' + FORM_HINT) from None
     if tokens and tokens[0] in ('cross-agent', '/cross-agent'):
         tokens.pop(0)

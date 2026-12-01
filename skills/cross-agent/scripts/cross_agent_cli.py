@@ -135,34 +135,37 @@ def format_rows(rows):
         r['result_path'] or '-') for r in rows)
 
 
-def _preview_session(entry, request, host, agent, pinned):
-    """Add the read-only session selection to a dry-run recipient; returns the task to pin
-    for the next recipient, as the real run does after its first one."""
-    single = replace(request, agent_groups=(request.agent_groups or ())[:1])
-    if pinned:
-        single = replace(single, task_selector=pinned)
+def _preview_session(entry, request, group, host, agent, carry):
+    """Add the read-only session selection to a dry-run recipient. carry holds the shared
+    registry copy and the task pinned for the next recipients, as the real run pins it after
+    its first one."""
+    single = replace(request, agent_groups=(group,))
+    if carry.get('task'):
+        single = replace(single, task_selector=carry['task'])
     try:
-        decision, runs, new_task = state_store.preview_session(single, host.task_context, agent,
-                                                               agent.role, agent.profile)
+        if 'registry' not in carry:
+            carry['registry'] = state_store.preview_registry(host.task_context)
+        decision, runs, new_task = state_store.preview_session(
+            single, host.task_context, agent, agent.role, agent.profile, carry['registry'])
     except StateError as exc:
         entry['session'] = {'action': 'blocked', 'reason': str(exc)}
-        return pinned
+        return
     if decision.status != 'READY':
         entry['session'] = {'action': 'blocked', 'reason': decision.reason}
-        return pinned
+        return
     entry['session'] = {'action': 'resume' if decision.resume else 'new', 'reason': decision.reason,
                         'task': 'new' if new_task else decision.task_id,
                         'session_id': None if not decision.resume else decision.session_id,
                         'cli_session_id': decision.cli_session_id if decision.resume else None,
                         'earlier_runs': runs}
-    return pinned or (None if new_task else decision.task_id)
+    carry.setdefault('task', decision.task_id)
 
 
 def dry_run(request, host):
     groups = request.agent_groups or default_groups(host.config, host.host_family)
     recipients = []
     resolved = []
-    pinned = None
+    carry = {}
     for group in groups:
         entry = {'family': group.family}
         try:
@@ -177,7 +180,7 @@ def dry_run(request, host):
             entry.update(available=False, reason=getattr(exc, 'message', None) or str(exc))
         else:
             entry['available'] = True
-            pinned = _preview_session(entry, request, host, agent, pinned)
+            _preview_session(entry, request, group, host, agent, carry)
         recipients.append(entry)
     reject_duplicate_recipients(resolved)
     warnings = []

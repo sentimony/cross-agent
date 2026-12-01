@@ -447,17 +447,25 @@ def select_session(request, task_context, agent, role, profile):
         return _decide(data, request, task_context, agent, role, profile)
 
 
-def preview_session(request, task_context, agent, role, profile):
+def preview_registry(task_context):
+    """A copy of a lock-free registry snapshot for preview_session, with the task ids the
+    registry holds now. Several recipients share one copy, so each decision sees the earlier
+    ones, as in a real run."""
+    snapshot = read_registry(task_context)
+    return json.loads(json.dumps(snapshot)), frozenset(snapshot['tasks'])
+
+
+def preview_session(request, task_context, agent, role, profile, preview=None):
     """The decision select_session would take now, computed on a copy of a lock-free
     snapshot: nothing is created or written. Returns (decision, runs, new_task): runs is the
     number of earlier runs of the session that would be resumed (0 for a new one) and
-    new_task tells that the task is not in the registry yet."""
+    new_task tells that the task is not in the registry yet. Pass one preview_registry
+    result for all recipients of a request."""
     _validated(role, profile)
-    snapshot = read_registry(task_context)
-    data = json.loads(json.dumps(snapshot))
+    data, known_tasks = preview or preview_registry(task_context)
     decision = _decide(data, request, task_context, agent, role, profile)
     runs = len(data['sessions'][decision.session_id]['runs']) if decision.resume else 0
-    return decision, runs, decision.task_id is not None and decision.task_id not in snapshot['tasks']
+    return decision, runs, decision.task_id is not None and decision.task_id not in known_tasks
 
 
 def adopt_session(context, agent, cli_session_id):
