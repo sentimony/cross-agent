@@ -22,8 +22,8 @@ class RequestTests(unittest.TestCase):
         return r.load_config(host_config=data or document(), role=role, profile=profile)
 
     def test_orders_equal(self):
-        self.assertEqual(r.parse_request('claude opus low [cr-request --auto]'),
-                         r.parse_request('[cr-request --auto] claude opus low'))
+        self.assertEqual(r.parse_request('claude opus low [example-skill --auto]'),
+                         r.parse_request('[example-skill --auto] claude opus low'))
 
     def test_identical_recipients_are_rejected_but_distinct_ones_pass(self):
         cfg = self.config()

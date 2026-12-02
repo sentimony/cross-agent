@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.16 - 2026-12-02
+
+1. `cross-agent` 0.0.16: the skill names no skill of the `skills` and `agentflow` plugins.
+   Issue skills-aiassist#267.
+2. New CI step `Check skill references` (`scripts/check_skill_refs.py`, tests in
+   `scripts/test_skill_refs.py`): the foreign names come from the committed snapshot
+   `scripts/foreign-skills.json` (the Skills group of `sentimony/skills` and
+   `sentimony/agentic-workflow` with source commits and date), so the check needs no
+   network; `--update-snapshot` refreshes it. A separate step compares the snapshot with
+   the live `main` of both repositories and only warns.
+3. The three platform manifests carry `0.0.16`.
+
 ## 0.0.15 - 2026-12-01
 
 1. `cross-agent` 0.0.15: an unclosed quote or a trailing backslash in the outer invocation

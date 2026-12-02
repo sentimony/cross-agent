@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.16 - 2026-12-02
+
+1. The skill names no skill of another plugin: the state transfer after
+   `INCOMPATIBLE_SESSION` or `TIMEOUT` is described as an action with an optional,
+   separately installed checkpoint skill, and the request syntax examples use a neutral
+   skill name.
+
 ## 0.0.15 - 2026-12-01
 
 1. An unclosed quote or a trailing backslash in the outer invocation tokens (agent, model,

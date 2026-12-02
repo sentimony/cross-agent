@@ -8,7 +8,11 @@
    they must share `name` and `version`. There is no root `plugin.json`.
 2. Keep generic transport, parsing, state and protocol independent of workflow policy.
    Installed owner adapters own their review contracts, target recipes and intake.
-   Never import a sibling plugin or derive an adapter path from child output.
+   Never import a sibling plugin or derive an adapter path from child output. The skill names
+   no skill of the `skills` and `agentflow` plugins; `scripts/check_skill_refs.py` enforces it in
+   CI from the committed snapshot `scripts/foreign-skills.json`, which
+   `python3 scripts/check_skill_refs.py --update-snapshot` refreshes when the CI comparison
+   with the live `main` of both repositories warns.
 3. Use English prose and numbered lists, ASCII hyphens, Python standard library and MIT.
    Versions start at `0.0.1` and increase by patch only when authorized.
 4. Tests use private HOME/PATH and fake CLIs. Never fall back to native authenticated

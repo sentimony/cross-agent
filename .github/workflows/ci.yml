@@ -25,3 +25,11 @@ jobs:
       - name: Validate standalone package with fake CLIs only
         shell: bash
         run: python3 -B scripts/run_tests.py
+
+      - name: Check skill references
+        run: python3 -B scripts/check_skill_refs.py --root .
+
+      - name: Compare the foreign skill snapshot with live main
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python3 -B scripts/check_skill_refs.py --root . --compare-snapshot

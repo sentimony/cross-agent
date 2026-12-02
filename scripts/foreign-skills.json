@@ -1,0 +1,60 @@
+{
+  "generated": "2026-12-02",
+  "sources": [
+    {
+      "repo": "sentimony/skills",
+      "commit": "914bb7884fa4d92fcbbfc88623c95c6a4e2b0b5e",
+      "skills": [
+        "agent-browser-debug",
+        "branch-finish",
+        "commit-all",
+        "cross-review",
+        "dashfix",
+        "debug",
+        "doc-preview",
+        "echarts",
+        "frontend-craft",
+        "gh-switch",
+        "inline-plan-dev",
+        "maintain-agents-md",
+        "negafix",
+        "parallel-agents",
+        "plan-crafting",
+        "playwright-debug",
+        "prose-craft",
+        "received-review",
+        "request-review",
+        "scope-triage",
+        "secret-hygiene",
+        "session-learnings",
+        "skill-crafting",
+        "skills-workflow",
+        "subagents-implement",
+        "tdd",
+        "transfer-context",
+        "typescript",
+        "verify-gate",
+        "vitest",
+        "worktree-isolation"
+      ]
+    },
+    {
+      "repo": "sentimony/agentic-workflow",
+      "commit": "62627e1852804f73e17237134c4d419aa7f2b802",
+      "skills": [
+        "agentic-workflow",
+        "cr-received",
+        "cr-request",
+        "finalize",
+        "implement",
+        "plan-craft",
+        "resolve-ci",
+        "resolve-issue",
+        "resolve-pr",
+        "resume-task",
+        "specify",
+        "verify"
+      ]
+    }
+  ]
+}
