@@ -6,6 +6,9 @@
    `INCOMPATIBLE_SESSION` or `TIMEOUT` is described as an action with an optional,
    separately installed checkpoint skill, and the request syntax examples use a neutral
    skill name.
+2. `sessions.md` documents the saved output of `status --json` as the delegated sessions
+   file of a checkpoint tool (a `sessions` list whose rows carry eight named keys); a test
+   pins those keys.
 
 ## 0.0.15 - 2026-12-01
 

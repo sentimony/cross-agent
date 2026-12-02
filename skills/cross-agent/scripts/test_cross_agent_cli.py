@@ -293,6 +293,22 @@ class StatusTests(CliFixture):
         self.assertEqual(active['sessions'], [])
         self.assertTrue(all(row['result_path'].endswith('result.json') for row in doc['sessions']))
 
+    def test_status_json_is_a_delegated_sessions_file(self):
+        # A checkpoint tool reads the saved output of status --json as its list of delegated
+        # sessions: a root object with sessions, each row carrying these eight keys, no NaN.
+        self.run_cli('run', *self.brief(), 'codex sol low')
+        result, doc = self.run_cli('status', '--json')
+
+        def refuse(name):
+            raise ValueError(name)
+
+        json.loads(result.stdout, parse_constant=refuse)
+        self.assertIsInstance(doc['sessions'], list)
+        keys = {'session_id', 'task', 'family', 'model', 'effort', 'cli_session_id', 'state', 'alive'}
+        self.assertTrue(doc['sessions'])
+        for row in doc['sessions']:
+            self.assertLessEqual(keys, set(row))
+
 
 class StatusTextTests(CliFixture):
     def test_text_row_shows_the_result_path(self):

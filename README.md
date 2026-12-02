@@ -26,10 +26,10 @@ Version: `v0.0.16`
    Arguments inside the brackets belong to the assigned skill; outer `--auto` is invalid.
 3. Basic delegation has no workflow dependency. An installed owner adapter supplies
    optional domain rules, validates the result and performs domain intake.
-4. The `transfer-context` skill (checkpoints for resuming work across sessions) moved to
-   [`sentimony/skills`](https://github.com/sentimony/skills) in plugin `skills` v0.0.112, where it
-   is version 0.0.12. It stays an optional, separately installed skill; it still looks for the
-   `cross-agent` launcher in the sibling skill directory.
+4. Checkpoints for resuming work across sessions come from an optional, separately
+   installed skill, which no longer looks for this launcher. To record delegated sessions
+   in a checkpoint, save `status --json` to a file and pass it to that skill (see
+   "Status" in [sessions.md](skills/cross-agent/sessions.md)).
 5. Since `v0.0.7` the three manifests are back (`.claude-plugin/`, `.codex-plugin/`,
    `.antigravity-plugin/`). Claude Code 2.1.322 does accept a root `plugin.json`; the
    empty plugin seen earlier came from the marketplace's `git-subdir` source with

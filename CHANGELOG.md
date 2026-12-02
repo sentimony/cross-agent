@@ -10,7 +10,9 @@
    `sentimony/agentic-workflow` with source commits and date), so the check needs no
    network; `--update-snapshot` refreshes it. A separate step compares the snapshot with
    the live `main` of both repositories and only warns.
-3. The three platform manifests carry `0.0.16`.
+3. `README.md`: checkpoints come from a separately installed skill, which no longer
+   looks for the launcher; delegated sessions reach it as a saved `status --json` file.
+4. The three platform manifests carry `0.0.16`.
 
 ## 0.0.15 - 2026-12-01
 

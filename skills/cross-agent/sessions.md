@@ -41,6 +41,11 @@
    `result.json` path, `-` when empty); `--json` prints the JSON of `--status` (also kept
    as the compatibility spelling); `--session <id>` and `--active` filter. Every row has
    `result_path`: the `result.json` of the latest run, or null.
+3. A checkpoint tool that records delegated sessions can read the saved output of
+   `status --json > <file>`: a root object with a `sessions` list (empty when there are
+   none), each row carrying `session_id`, `task`, `family`, `model`, `effort`,
+   `cli_session_id`, `state` and `alive`; the other keys are extra. Write the file right
+   before the checkpoint, because it is a snapshot of the registry.
 
 ## Cancel and wait
 

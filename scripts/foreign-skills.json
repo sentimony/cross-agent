@@ -3,7 +3,7 @@
   "sources": [
     {
       "repo": "sentimony/skills",
-      "commit": "914bb7884fa4d92fcbbfc88623c95c6a4e2b0b5e",
+      "commit": "77b83a38a06cc29b82fb8c14d9967442ccc67167",
       "skills": [
         "agent-browser-debug",
         "branch-finish",
