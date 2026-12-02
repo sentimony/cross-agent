@@ -9,8 +9,8 @@ presence grant no permission to use an agent.
 Both forms normalize to the same request:
 
 ```text
-claude opus low [cr-request --auto]
-[cr-request --auto] claude opus low
+claude opus low [example-skill --auto]
+[example-skill --auto] claude opus low
 ```
 
 Supply exactly one outer bracket pair. Nested brackets and backslash-escaped brackets

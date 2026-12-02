@@ -529,7 +529,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertIn('mismatch', result['reason'])
 
     def test_unknown_skill_unavailable_before_spawn(self):
-        result = dispatch(parse_request('codex [resolve-issue 1]'), replace(self.host, assignment_kind='skill')).results[0]
+        result = dispatch(parse_request('codex [unknown-skill 1]'), replace(self.host, assignment_kind='skill')).results[0]
         self.assertEqual(result['status'], 'UNAVAILABLE')
         self.assertEqual(result['artifacts'], {})
 

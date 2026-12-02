@@ -3,33 +3,33 @@
 Experimental standalone agent delegation plugin and skill for Claude Code, Codex, and
 other AI coding agents.
 
-Version: `v0.0.15`
+Version: `v0.0.16`
 
 ## Plugins
 
 | Plugin | Version | Skills |
 | --- | --- | --- |
-| [cross-agent](.) | 0.0.15 | cross-agent |
+| [cross-agent](.) | 0.0.16 | cross-agent |
 
 ## Skills
 
 | Skill | Version | Command | Description |
 | --- | --- | --- | --- |
-| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.15 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
+| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.16 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
 
 ## Overview
 
 1. Consult another configured agent or delegate a host-installed skill while preserving
    compatible task, host session and provider session identity.
 2. Use either bracket order, for example `cross-agent claude opus low [consult on this design]`
-   or `cross-agent [resolve-issue issue-url --auto] claude opus low`.
+   or `cross-agent [example-skill issue-url --auto] claude opus low`.
    Arguments inside the brackets belong to the assigned skill; outer `--auto` is invalid.
 3. Basic delegation has no workflow dependency. An installed owner adapter supplies
    optional domain rules, validates the result and performs domain intake.
-4. The `transfer-context` skill (checkpoints for resuming work across sessions) moved to
-   [`sentimony/skills`](https://github.com/sentimony/skills) in plugin `skills` v0.0.112, where it
-   is version 0.0.12. It stays an optional, separately installed skill; it still looks for the
-   `cross-agent` launcher in the sibling skill directory.
+4. Checkpoints for resuming work across sessions come from an optional, separately
+   installed skill, which no longer looks for this launcher. To record delegated sessions
+   in a checkpoint, save `status --json` to a file and pass it to that skill (see
+   "Status" in [sessions.md](skills/cross-agent/sessions.md)).
 5. Since `v0.0.7` the three manifests are back (`.claude-plugin/`, `.codex-plugin/`,
    `.antigravity-plugin/`). Claude Code 2.1.322 does accept a root `plugin.json`; the
    empty plugin seen earlier came from the marketplace's `git-subdir` source with
