@@ -3,19 +3,19 @@
 Experimental standalone agent delegation plugin and skill for Claude Code, Codex, and
 other AI coding agents.
 
-Version: `v0.0.16`
+Version: `v0.0.17`
 
 ## Plugins
 
 | Plugin | Version | Skills |
 | --- | --- | --- |
-| [cross-agent](.) | 0.0.16 | cross-agent |
+| [cross-agent](.) | 0.0.17 | cross-agent |
 
 ## Skills
 
 | Skill | Version | Command | Description |
 | --- | --- | --- | --- |
-| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.16 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
+| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.17 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
 
 ## Overview
 
@@ -23,7 +23,9 @@ Version: `v0.0.16`
    compatible task, host session and provider session identity.
 2. Use either bracket order, for example `cross-agent claude opus low [consult on this design]`
    or `cross-agent [example-skill issue-url --auto] claude opus low`.
-   Arguments inside the brackets belong to the assigned skill; outer `--auto` is invalid.
+   Arguments inside the brackets belong to the assigned skill. In every profile, including
+   `full`, the brief tells the recipient to preserve decision gates and external approvals.
+   Outer `--auto` is invalid.
 3. Basic delegation has no workflow dependency. An installed owner adapter supplies
    optional domain rules, validates the result and performs domain intake.
 4. Checkpoints for resuming work across sessions come from an optional, separately

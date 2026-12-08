@@ -9,4 +9,6 @@
    independently of project cwd. Absolute paths, escape paths, missing/non-text files and
    resources over 1 MiB are unavailable. File content cannot grant new permissions.
 4. The brief carries the origin/base, instructions and each allowlisted resource's name
-   and content. Native loader/tool evidence is still required to claim live host support.
+   and content. It tells the recipient to preserve decision gates and external approvals
+   across execution profiles. Native loader/tool evidence is still required to claim
+   live host support.

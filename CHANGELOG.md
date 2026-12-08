@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.17 - 2026-12-08
+
+1. `cross-agent` 0.0.17 preserves installed-skill decision gates and external approvals
+   under every execution profile, including `full`. Issue skills-aiassist#277.
+2. The three platform manifests carry `0.0.17`.
+
 ## 0.0.16 - 2026-12-02
 
 1. `cross-agent` 0.0.16: the skill names no skill of the `skills` and `agentflow` plugins.
