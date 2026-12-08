@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.17 - 2026-12-08
+
+1. The skill and the delegated brief preserve installed-skill decision gates and external
+   approvals under every execution profile, including `full`. An inner `--auto` stays
+   within the host's authorization (skills-aiassist#277).
+
 ## 0.0.16 - 2026-12-02
 
 1. The skill names no skill of another plugin: the state transfer after

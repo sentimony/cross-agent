@@ -2,7 +2,7 @@
 name: cross-agent
 description: Delegate a consultation, second opinion or installed-skill run to another agent CLI, keeping compatible sessions. Use when the user asks a different agent CLI for one of these. Review policy comes from an installed owner adapter.
 metadata:
-  version: "0.0.16"
+  version: "0.0.17"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
 argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run]"
@@ -21,6 +21,10 @@ The host owns permissions, task classification, installed sources and session id
 2. Preserve the exact assignment, using either brackets or `--assignment-file <path>`.
    Assignment flags belong to the assigned skill. Outer flags are `--task`, `--session`,
    `--new`; outer `--auto` is invalid.
+   The brief directs the recipient to preserve the installed skill's decision gates and
+   external approvals in every profile, including `full`. An inner `--auto` acts within
+   those rules and the host's authorization. The recipient returns `USER_INPUT_REQUIRED`
+   for any pending decision or approval, and the host resolves it.
    Resolve `AMBIGUOUS_SESSION` with `--new` or `--session <id>` inside the request string.
 3. Read [protocol.md](protocol.md) for host JSON and optional installed owner
    adapter requirements. The host explicitly classifies `consultation` or `skill`;
@@ -139,5 +143,6 @@ The host owns permissions, task classification, installed sources and session id
    `read-only`. Under `full` the launcher still starts the child in `workspace`, passes
    secrets by name only and blocks nested launcher entry. `danger-full-access` does not
    confine writes outside `workspace`: that limit, like the subagent model limit, is
-   cooperative and stated in the brief. The bundled `supported` status of `full` is the
+   cooperative and stated in the brief. The instruction to preserve decision gates and
+   external approvals is cooperative too. The bundled `supported` status of `full` is the
    owner's attestation, not live probe evidence.

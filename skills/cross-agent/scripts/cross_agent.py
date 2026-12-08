@@ -482,6 +482,12 @@ def _brief(request, host, role, family, profile=None):
              'Stop at a required decision. Do not claim completion while work is pending.',
              'Host target snapshot:\n' + json.dumps(host.target_identity, sort_keys=True)]
     if host.skill_context is not None:
+        lines.append(
+            "Follow the installed skill's decision gates and external-action approvals. "
+            "The execution profile sets available capabilities. "
+            "An assignment flag such as --auto cannot expand the host's authorization. "
+            "Return USER_INPUT_REQUIRED for a decision or approval that is still required."
+        )
         lines.append('Installed skill origin/base:\n' + json.dumps({k: host.skill_context[k]
                      for k in ('origin', 'base')}, sort_keys=True))
         lines.append('Installed skill instructions:\n' + host.skill_context['instructions'])

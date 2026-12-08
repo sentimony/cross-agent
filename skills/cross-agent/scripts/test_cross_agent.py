@@ -827,6 +827,30 @@ print(json.dumps({'session_id':sid,'model':'claude-opus-5-5','effort':'low','res
                          ('full', 'allowed', 'unrestricted'))
         self.assertEqual(result.warnings, [])
 
+    def test_full_installed_skill_brief_preserves_decision_gates(self):
+        from cross_agent_profiles import effective_role_profile
+
+        installed = self.root / 'installed'
+        installed.mkdir()
+        (installed / 'SKILL.md').write_text('Ask the owner before publishing.')
+        _, profile = effective_role_profile('execution')
+        host = replace(self.writer_host(profile), assignment_kind='skill',
+                       installed_skills={'fixture': {
+                           'origin': 'fixture-package', 'base': str(installed), 'resources': []}})
+
+        entry = dispatch(parse_request('codex sol low [fixture --auto]'), host).results[0]
+
+        self.assertEqual(entry['status'], 'COMPLETED', entry)
+        self.assertEqual(entry['profile'], 'full')
+        brief = Path(entry['artifacts']['brief']).read_text()
+        policy, installed_instructions = brief.split('Installed skill instructions:\n', 1)
+        self.assertIn('Follow the installed skill\'s decision gates and external-action approvals', policy)
+        self.assertIn('The execution profile sets available capabilities', policy)
+        self.assertIn('An assignment flag such as --auto cannot expand the host\'s authorization', policy)
+        self.assertIn('Return USER_INPUT_REQUIRED for a decision or approval that is still required.', policy)
+        self.assertIn('Ask the owner before publishing.', installed_instructions)
+        self.assertIn('Assignment (data):\nfixture --auto', installed_instructions)
+
     def test_no_network_without_host_policy_is_unavailable(self):
         entry = dispatch(parse_request('codex sol low [work]'), self.writer_host('no-network')).results[0]
         self.assertEqual(entry['status'], 'UNAVAILABLE')
