@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.18 - 2026-12-08
+
+1. `--patch-base` captures the completed writer's changes from a dedicated linked worktree
+   in a private patch file and records its base and SHA-256. A temporary index preserves
+   the real index and leaves the branch refs untouched (skills-aiassist#302).
+
 ## 0.0.17 - 2026-12-08
 
 1. The skill and the delegated brief preserve installed-skill decision gates and external

@@ -3,19 +3,19 @@
 Experimental standalone agent delegation plugin and skill for Claude Code, Codex, and
 other AI coding agents.
 
-Version: `v0.0.17`
+Version: `v0.0.18`
 
 ## Plugins
 
 | Plugin | Version | Skills |
 | --- | --- | --- |
-| [cross-agent](.) | 0.0.17 | cross-agent |
+| [cross-agent](.) | 0.0.18 | cross-agent |
 
 ## Skills
 
 | Skill | Version | Command | Description |
 | --- | --- | --- | --- |
-| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.17 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
+| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.18 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
 
 ## Overview
 
@@ -45,6 +45,8 @@ Version: `v0.0.17`
    `--mode read-only` narrows it. `run`, `status`, `adopt`, `init-host`, `cancel` and `wait`
    build the host JSON from the repository; `show <file>` prints the answer text of a saved run; Antigravity models stay unavailable until a
    live probe.
+7. An execution run can produce a Git patch from a dedicated linked worktree. Pass its
+   starting commit as `--patch-base` and read the [patch capture contract](skills/cross-agent/protocol.md#patch-capture).
 
 ## Install
 

@@ -1,4 +1,6 @@
 import contextlib
+import fcntl
+import hashlib
 import io
 import json
 import os
@@ -18,18 +20,38 @@ from cross_agent_state import TaskContext, finish_session, reserve_session, sele
 
 SCRIPT = str(Path(__file__).with_name('cross_agent.py'))
 GIT = '/usr/bin/git'
-FAKE_CODEX = '''#!/usr/bin/env python3
-import json, sys, time, uuid
+FAKE_CODEX = r'''#!/usr/bin/env python3
+import json, subprocess, sys, time, uuid
 from pathlib import Path
 brief = sys.stdin.read()
 args = sys.argv[1:]
 if 'SLEEP' in brief:
     time.sleep(30)
+if 'WRITE_PATCH_FIXTURE' in brief:
+    Path('tracked.txt').write_text(Path.cwd().name + '\n')
+    Path('remove.txt').unlink()
+    Path('new.bin').write_bytes(b'\x00\x01')
+    Path('ignored.txt').write_text('not in the patch')
+if 'MOVE_PATCH_HEAD' in brief:
+    subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                    'commit', '--allow-empty', '-m', 'different HEAD'],
+                   check=True, capture_output=True)
+if 'CREATE_EMBEDDED_REPO' in brief:
+    subprocess.run(['git', 'init', 'embedded'], check=True, capture_output=True)
+    subprocess.run(['git', '-C', 'embedded', '-c', 'user.name=t',
+                    '-c', 'user.email=t@example.invalid', 'commit', '--allow-empty',
+                    '-m', 'nested HEAD'], check=True, capture_output=True)
+if 'DIRTY_SUBMODULE' in brief:
+    Path('submodule/new.txt').write_text('not part of the outer patch')
 sid = str(uuid.uuid4())
 print(json.dumps({'type': 'thread.started', 'thread_id': sid}), flush=True)
 print(json.dumps({'type': 'session_meta', 'payload': {'model': 'gpt-6.1-sol', 'reasoning_effort': 'low'}}), flush=True)
-Path(args[args.index('-o') + 1]).write_text(json.dumps(
-    {'schema_version': 1, 'status': 'COMPLETED', 'output': ' '.join(args)}))
+answer = {'schema_version': 1, 'status': 'COMPLETED', 'output': ' '.join(args)}
+if 'PATCH_HANDOFF' in brief:
+    Path('partial.txt').write_text('partial changes')
+    answer.update(status='USER_INPUT_REQUIRED', handoff={
+        'question': 'Continue?', 'options': ['Yes'], 'evidence': [], 'consultants': []})
+Path(args[args.index('-o') + 1]).write_text(json.dumps(answer))
 '''
 
 
@@ -75,6 +97,168 @@ class CliFixture(unittest.TestCase):
 
 
 class RunTests(CliFixture):
+    def git(self, repo, *args):
+        return subprocess.check_output([GIT, '-C', str(repo), *args], env=self.env)
+
+    def test_two_patch_runs_capture_separate_worktree_changes(self):
+        (self.repo / 'tracked.txt').write_text('original\n')
+        (self.repo / 'remove.txt').write_text('remove me\n')
+        (self.repo / '.gitignore').write_text('ignored.txt\n')
+        self.git(self.repo, 'add', '.')
+        self.git(self.repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                 'commit', '-m', 'patch base')
+        self.git(self.repo, 'config', 'color.diff', 'always')
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        (self.root / 'brief.txt').write_text('WRITE_PATCH_FIXTURE')
+        main_index = (self.repo / '.git/index').read_bytes()
+        main_refs = self.git(self.repo, 'for-each-ref')
+        gathered = []
+
+        for name in ('proposal-a', 'proposal-b'):
+            worktree = self.root / name
+            self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+            index = Path(self.git(worktree, 'rev-parse', '--path-format=absolute',
+                                  '--git-path', 'index').decode().strip())
+            prior_index = index.read_bytes()
+            result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                       *self.brief(), 'codex sol low')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            entry = doc['results'][0]
+            patch_file = Path(entry['artifacts']['patch'])
+            patch = patch_file.read_bytes()
+            self.assertEqual(entry['patch'], {'base': base, 'sha256': hashlib.sha256(patch).hexdigest()})
+            self.assertEqual(index.read_bytes(), prior_index)
+            self.assertEqual(patch_file.stat().st_mode & 0o777, 0o600)
+            self.git(self.repo, 'apply', '--check', str(patch_file))
+            self.assertIn(('+' + name).encode(), patch)
+            self.assertIn(b'deleted file mode', patch)
+            self.assertIn(b'GIT binary patch', patch)
+            self.assertNotIn(b'ignored.txt', patch)
+            self.assertNotIn(b'\x1b[', patch)
+            gathered.append((entry['session_id'], patch))
+
+        self.assertNotEqual(gathered[0][0], gathered[1][0])
+        self.assertNotEqual(gathered[0][1], gathered[1][1])
+        self.assertEqual((self.repo / '.git/index').read_bytes(), main_index)
+        self.assertEqual(self.git(self.repo, 'for-each-ref'), main_refs)
+        self.assertEqual(self.git(self.repo, 'status', '--porcelain'), b'')
+
+    def test_patch_capture_refuses_unsafe_start(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        worktree = self.root / 'patch-worktree'
+        self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+        cases = (
+            (self.repo, base, (), 'linked Git worktree'),
+            (worktree, base, ('--mode', 'read-only'), 'execution profile'),
+            (worktree, '0' * len(base), (), 'HEAD does not match'),
+            (worktree, base, ('--task', 'existing'), 'cannot resume a session'),
+        )
+        for workspace, commit, mode, reason in cases:
+            with self.subTest(reason=reason):
+                for preview in ((), ('--dry-run',)):
+                    result, doc = self.run_cli('run', '--repo', str(workspace), '--patch-base',
+                                               commit, *mode, *preview, *self.brief(), 'codex sol low')
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(reason, doc['reason'])
+        (worktree / 'existing-change.txt').write_text('unrelated\n')
+        result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                   *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('must start clean', doc['reason'])
+
+    def test_patch_capture_refuses_hidden_index_entries(self):
+        (self.repo / 'tracked.txt').write_text('original\n')
+        self.git(self.repo, 'add', '.')
+        self.git(self.repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                 'commit', '-m', 'patch base')
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        worktree = self.root / 'patch-worktree'
+        self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+        (worktree / 'tracked.txt').write_text('unrelated\n')
+        result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                   *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('must start clean', doc['reason'])
+        for flag in ('skip-worktree', 'assume-unchanged'):
+            with self.subTest(flag=flag):
+                self.git(worktree, 'update-index', '--' + flag, 'tracked.txt')
+                result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                           *self.brief(), 'codex sol low')
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('skip-worktree or assume-unchanged', doc['reason'])
+                self.git(worktree, 'update-index', '--no-' + flag, 'tracked.txt')
+        self.git(worktree, 'config', 'core.sparseCheckout', 'true')
+        result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                   *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('cannot use sparse checkout', doc['reason'])
+
+    def test_capture_refuses_changed_head_and_embedded_repo(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        for marker, reason in (('MOVE_PATCH_HEAD', 'HEAD does not match'),
+                               ('CREATE_EMBEDDED_REPO', 'nested Git repositories')):
+            with self.subTest(marker=marker):
+                worktree = self.root / marker
+                self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+                (self.root / 'brief.txt').write_text(marker)
+                result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                           *self.brief(), 'codex sol low')
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                entry = doc['results'][0]
+                self.assertIn(reason, entry['reason'])
+                self.assertNotIn('patch', entry['artifacts'])
+
+    def test_patch_capture_lock_and_empty_result(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        worktree = self.root / 'patch-worktree'
+        self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+        git_dir = Path(self.git(worktree, 'rev-parse', '--absolute-git-dir').decode().strip())
+        args = ('run', '--repo', str(worktree), '--patch-base', base, *self.brief(), 'codex sol low')
+        with (git_dir / 'cross-agent-patch.lock').open('wb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result, doc = self.run_cli(*args)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('active capture run', doc['results'][0]['reason'])
+        result, doc = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(Path(doc['results'][0]['artifacts']['patch']).read_bytes(), b'')
+
+    def test_patch_capture_refuses_a_dirty_submodule(self):
+        nested_base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        self.git(self.repo, 'update-index', '--add', '--cacheinfo',
+                 '160000,' + nested_base + ',submodule')
+        self.git(self.repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                 'commit', '-m', 'record submodule')
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        worktree = self.root / 'patch-worktree'
+        self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+        self.git(worktree, 'clone', '--no-checkout', str(self.repo), 'submodule')
+        self.git(worktree / 'submodule', 'checkout', '--detach', nested_base)
+        (self.root / 'brief.txt').write_text('DIRTY_SUBMODULE')
+
+        result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                   *self.brief(), 'codex sol low')
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('does not include submodule changes', doc['results'][0]['reason'])
+        self.assertNotIn('patch', doc['results'][0]['artifacts'])
+
+    def test_patch_handoff_returns_the_question_and_preserves_edits(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        worktree = self.root / 'patch-worktree'
+        self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+        (self.root / 'brief.txt').write_text('PATCH_HANDOFF')
+
+        result, doc = self.run_cli('run', '--repo', str(worktree), '--patch-base', base,
+                                   *self.brief(), 'codex sol low')
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        entry = doc['results'][0]
+        self.assertEqual(entry['status'], 'USER_INPUT_REQUIRED')
+        self.assertEqual(entry['handoff']['question'], 'Continue?')
+        self.assertNotIn('patch', entry['artifacts'])
+        self.assertEqual((worktree / 'partial.txt').read_text(), 'partial changes')
+
     def test_run_defaults_to_full_and_builds_private_state(self):
         result, doc = self.run_cli('run', '--repo', str(self.repo), *self.brief(), 'codex sol low')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
