@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.18 - 2026-12-08
+
+1. `cross-agent` 0.0.18 can return a verified-base Git patch from an execution run in a
+   dedicated linked worktree. Issue skills-aiassist#302.
+2. The three platform manifests carry `0.0.18`.
+
 ## 0.0.17 - 2026-12-08
 
 1. `cross-agent` 0.0.17 preserves installed-skill decision gates and external approvals

@@ -99,7 +99,8 @@ def host_document(repo, family, conversation_id, role='execution'):
 def git_target_identity(repo):
     def git(*args):
         try:
-            done = subprocess.run([GIT, '-C', str(repo), *args], capture_output=True, check=False)
+            done = subprocess.run([GIT, '--no-optional-locks', '-C', str(repo), *args],
+                                  capture_output=True, check=False)
         except OSError as exc:
             raise ValueError('git is unavailable: ' + str(exc)) from exc
         if done.returncode:
@@ -163,6 +164,10 @@ def _preview_session(entry, request, group, host, agent, carry):
 
 def dry_run(request, host):
     groups = request.agent_groups or default_groups(host.config, host.host_family)
+    if host.patch_base is not None:
+        if len(groups) != 1:
+            raise ValueError('patch capture requires one writer')
+        request = core.patch_request(request, host)
     recipients = []
     resolved = []
     carry = {}
@@ -375,6 +380,8 @@ def build_parser(command):
         parser.add_argument('--session')
         parser.add_argument('--new', action='store_true')
         parser.add_argument('--dry-run', action='store_true', help='Resolve recipients without running')
+        parser.add_argument('--patch-base', metavar='COMMIT',
+                            help='Capture changes from a clean linked worktree at this commit')
         parser.add_argument('--kind', choices=('consultation', 'skill'))
         parser.add_argument('--status', action='store_true', help='Compatibility spelling of status --json')
         parser.add_argument('--adopt-cli-session', metavar='UUID', help='Compatibility spelling of adopt')
@@ -457,6 +464,8 @@ def load_host(args, need_identity=True, create_state=False):
                 raw['target_identity'] = {}
     if getattr(args, 'kind', None):
         raw['assignment_kind'] = args.kind
+    if getattr(args, 'patch_base', None) is not None:
+        raw['patch_base'] = args.patch_base
     host = core.HostContext(config=load_config(host_config=args.config or str(core.DEFAULT_CONFIG),
                                                role=role, profile=profile),
                             task_context=task, **raw)

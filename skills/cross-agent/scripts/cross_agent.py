@@ -17,6 +17,7 @@ import time
 import uuid
 
 import cross_agent_state as state_store
+import cross_agent_patch as patch_capture
 import cli_transport as transport
 from cross_agent_protocol import (ProtocolError, validate_binding, load_skill_context, adapter_call, prepare_stop)
 from cross_agent_profiles import WRITER_PROFILES, profile_grants
@@ -53,6 +54,7 @@ class HostContext:
     brief_metrics: object = None
     required_roots: tuple = ()
     label: object = None
+    patch_base: object = None
 
 
 @dataclass
@@ -467,6 +469,10 @@ def _brief(request, host, role, family, profile=None):
         lines.append(sub)
     if profile in WRITER_PROFILES:
         lines.append('Work only inside the workspace ' + host.workspace + '; do not write outside it.')
+    if host.patch_base is not None:
+        lines.append('Prepare the changes in this worktree and run the requested checks. '
+                     'Leave HEAD at the starting commit. The host captures the Git patch. '
+                     'Report the checks you ran and their results.')
     if orchestrator:
         lines.append('No user is attached. A decision for the owner is status USER_INPUT_REQUIRED '
                      'with handoff question, options, evidence and consultants (lists, may be '
@@ -501,6 +507,14 @@ def _brief(request, host, role, family, profile=None):
     return '\n\n'.join(lines)
 
 
+def patch_request(request, host):
+    if request.session_selector is not None or request.task_selector not in (None, 'new'):
+        raise ValueError('patch capture starts a fresh task and cannot resume a session')
+    patch_capture.validate_start(host.workspace, host.patch_base,
+                                 host.config.profile in WRITER_PROFILES)
+    return replace(request, task_selector='new')
+
+
 def dispatch(request, host_context):
     host = host_context
     env = dict(os.environ if host.environment is None else host.environment)
@@ -520,6 +534,8 @@ def dispatch(request, host_context):
         raise ValueError('Explicit session requires exactly one recipient')
     if host.config.profile in WRITER_PROFILES and len(groups) != 1:
         raise ValueError('execution requires one writer')
+    if host.patch_base is not None:
+        request = patch_request(request, host)
     # Validate every deterministic group error before task/session mutation or
     # inference. Genuine unavailability stays a separate per-recipient result.
     preflight = []
@@ -576,7 +592,7 @@ def dispatch(request, host_context):
                  else profile_grants(agent.family, agent.profile),
                  'actions_observed': None, 'subagents': {'observed': None, 'unexpected': None}}
         result.results.append(entry)
-        run = run_id = decision = previous_run = None
+        run = run_id = decision = previous_run = patch_lock = None
         cancelled = adopted = False
         round_no = 1
         try:
@@ -585,6 +601,8 @@ def dispatch(request, host_context):
                 single = replace(single, task_selector=result.task_id)
             if isinstance(agent, UnavailableError):
                 raise agent
+            if host.patch_base is not None:
+                patch_lock = patch_capture.reserve(host.workspace, host.patch_base)
             if agent.family == 'claude-code' and agent.profile == 'read-only':
                 # Conservative rule: refuse a declared root outside the workspace; the
                 # CLI's own read boundary is not verified.
@@ -700,6 +718,13 @@ def dispatch(request, host_context):
                 entry.update(_answer(text))
                 if entry['status'] == 'BLOCKED' and not entry.get('reason'):
                     entry['reason'] = entry.get('output', '').strip().split('\n', 1)[0]
+                if host.patch_base is not None and entry['status'] == 'COMPLETED':
+                    patch, metadata = patch_capture.capture(host.workspace, host.patch_base, run)
+                    patch_path = run / 'changes.patch'
+                    with _binary_file(patch_path) as stream:
+                        stream.write(patch)
+                    entry['artifacts']['patch'] = str(patch_path)
+                    entry['patch'] = metadata
                 if host.integration is not None and entry['status'] == 'COMPLETED':
                     owner_host = dict(_owner_host(host, request), task_id=decision.task_id,
                                       session_id=decision.session_id, run_id=run_id,
@@ -729,6 +754,8 @@ def dispatch(request, host_context):
         except (OSError, ValueError, TypeError) as exc:
             entry.update(status='FAILED', reason=str(exc))
         finally:
+            if patch_lock is not None:
+                os.close(patch_lock)
             if run_id is not None:
                 state = 'failed' if entry['status'] in ('FAILED', 'UNAVAILABLE', 'CANCELLED') else 'blocked' if entry['status'] == 'BLOCKED' else 'completed'
                 try:

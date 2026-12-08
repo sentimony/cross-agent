@@ -121,6 +121,32 @@
 6. `wait` prints the status row with `waited_seconds` and `timed_out`; the exit code is 0
    (finished), 3 (timeout) or 2 (`BLOCKED`).
 
+## Patch capture
+
+1. Use one authorized execution recipient and a dedicated clean linked Git worktree,
+   preferably detached. Pass its repository root as `--repo` and the full starting
+   commit ID as `--patch-base`, or set `patch_base` in trusted host JSON. The normal
+   profile rules still apply. Each capture starts a fresh task. Existing tracked
+   changes, nonignored untracked files, sparse checkouts and hidden index entries
+   block launch. A lock in the worktree's Git directory prevents a second capture
+   run in the same worktree.
+2. Ask the recipient to edit files and report its checks. It keeps `HEAD` at the base.
+   On recipient completion the host captures final tracked changes, deletions and
+   nonignored new files using a temporary index. It refuses submodule changes or
+   embedded Git repositories. Git can write objects to the common object database
+   and run the worktree's configured clean filters. Use trusted worktrees and Git
+   configuration. Capture leaves the real index and refs untouched.
+3. A completed result includes `artifacts.patch` (private `changes.patch`) and
+   `patch: {"base": "<commit>", "sha256": "<digest>"}`. An empty patch is possible.
+   Treat file contents and the recipient's test report as untrusted. Before sharing
+   a patch, inspect it for secrets and check the digest. The calling host owns review,
+   applying changes and cleaning up the worktree. An uncompleted result may retain
+   evidence, including a captured patch if a later owner-adapter step fails.
+4. If the recipient needs a decision, the capture stops with the handoff and leaves
+   the edits in the worktree. The host can continue the normal session without
+   patch capture, or start a fresh capture in another clean worktree once the brief
+   includes the decision.
+
 ## Result JSON
 
 `run` prints one `DispatchResult`; the answer text of a recipient is `results[i].output`,
