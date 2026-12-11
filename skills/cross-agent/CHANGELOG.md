@@ -28,6 +28,10 @@
 7. Codex `full` runs pass `--skip-git-repo-check`, so a workspace outside git works;
    `SKILL.md` and `cli-runtime.md` state the separate `"role": "execution"` host file for an
    execution run and the git requirement of the other Codex profiles (skills-aiassist#350).
+8. A Codex `read-only` or `no-network` run with a workspace outside a git repository returns
+   `UNAVAILABLE` with the advice (`git init` in the folder or a workspace inside a repository)
+   instead of failing at run time with `Not inside a trusted directory`; `run --dry-run`
+   shows the same result (skills-aiassist#350).
 
 ## 0.0.18 - 2026-12-08
 

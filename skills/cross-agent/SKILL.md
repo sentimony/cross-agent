@@ -50,7 +50,9 @@ The host owns permissions, task classification, installed sources and session id
    `registry_path` and `artifact_root`, passed as `--host-context` (`init-host --role
    execution` writes one); without it `--mode full` answers `BLOCKED`. Do not overwrite the
    default `host.json` with `init-host --force`. A Codex `full` run may use a `workspace`
-   that is not a git repository; the other Codex profiles need one.
+   that is not a git repository; the other Codex profiles need one, and without it the
+   launcher and `run --dry-run` answer `UNAVAILABLE` (run `git init` in the folder or use a
+   workspace inside a repository).
 7. When the task must read paths outside `workspace`, list them in `required_roots`: a
    Claude Code read-only run is refused before launch if any is outside the workspace.
 

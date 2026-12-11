@@ -757,6 +757,26 @@ class EarlyCancelTests(ControlFixture):
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 
 
+class DryRunOutsideGitTests(ControlFixture):
+    def preview(self, role, profile):
+        config = {'schema_version': 1, 'agents': {'codex': {
+            'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol', 'default_effort': 'low',
+            'profiles': ['read-only', 'full'],
+            'capabilities': {'read-only': 'supported', 'full': 'supported'}}}}
+        host = HostContext(load_config(host_config=config, role=role, profile=profile), self.ctx, 'claude',
+                           str(self.root), str(self.root / 'artifacts'), {})
+        return cli.dry_run(Request('x', agent_groups=()), host)['recipients'][0]
+
+    def test_codex_non_full_profiles_are_unavailable_and_full_stays_available(self):
+        self.assertTrue(self.preview('execution', 'full')['available'])
+        recipient = self.preview('consultation', 'read-only')
+        self.assertFalse(recipient['available'], recipient)
+        self.assertIn('UNAVAILABLE', recipient['reason'])
+        self.assertIn('git init', recipient['reason'])
+        (self.root / '.git').mkdir()
+        self.assertTrue(self.preview('consultation', 'read-only')['available'])
+
+
 class PublishTests(ControlFixture):
     def test_result_appears_only_complete(self):
         import cross_agent

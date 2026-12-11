@@ -1,6 +1,7 @@
 import unittest
 
 import json
+import shutil
 
 import sys
 
@@ -706,6 +707,7 @@ class FullAccessProfile(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.repo = Path(self.tmp.name).resolve()
+        (self.repo / '.git').mkdir()  # Codex profiles other than full need a git workspace
 
     def codex(self, builder, profile, context):
         return builder('codex', self.repo, self.repo, 'gpt-6.2-sol', 'high', SESSION,
@@ -732,7 +734,6 @@ class FullAccessProfile(unittest.TestCase):
         self.assertIn('sandbox_mode="read-only"', resume)
 
     def test_codex_full_skips_the_git_repo_check_and_other_profiles_keep_it(self):
-        # self.repo is a plain directory, not a git work tree.
         pol = policy(self.repo, family='codex', config_isolated=True,
                      actions=('read', 'write-workspace'))
         for builder in (transport.build_run_command, transport.build_resume_command):
@@ -740,6 +741,22 @@ class FullAccessProfile(unittest.TestCase):
             self.assertNotIn('--skip-git-repo-check', self.codex(builder, 'read-only', None))
             self.assertNotIn('--skip-git-repo-check', self.codex(
                 builder, 'no-network', full_context(profile='no-network', pol=pol)))
+
+    def test_codex_non_full_profiles_are_unavailable_outside_git(self):
+        shutil.rmtree(self.repo / '.git')
+        pol = policy(self.repo, family='codex', config_isolated=True,
+                     actions=('read', 'write-workspace'))
+        for builder in (transport.build_run_command, transport.build_resume_command):
+            for profile, context in (('read-only', None),
+                                     ('no-network', full_context(profile='no-network', pol=pol))):
+                with self.assertRaises(transport.CrossReviewError) as caught:
+                    self.codex(builder, profile, context)
+                self.assertIn('UNAVAILABLE', caught.exception.message)
+                self.assertIn('git init', caught.exception.message)
+            self.assertIn('--skip-git-repo-check', self.codex(builder, 'full', full_context()))
+        with self.assertRaises(transport.CrossReviewError):
+            transport._profile_policy('codex', self.repo, 'read-only', None)
+        transport._profile_policy('claude-code', self.repo, 'read-only', None)
 
     def test_claude_full_adds_web_tools_and_keeps_mcp_denied(self):
         argv = self.claude(transport.build_run_command, 'full', full_context())

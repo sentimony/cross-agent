@@ -259,6 +259,12 @@ def _profile_policy(reviewer, repo, profile, context, resume=False):
     profile = _canonical(profile)
     if reviewer == "antigravity" and profile != "read-only":
         raise CrossReviewError(EXIT_INVALID_INPUT, "UNAVAILABLE: Antigravity has no verified writer profile")
+    if reviewer == "codex" and profile != "full" and _find_dot_git(Path(repo).resolve()) is None:
+        # Codex refuses a workspace outside a git work tree at run time; only full skips the check.
+        raise CrossReviewError(
+            EXIT_INVALID_INPUT,
+            "UNAVAILABLE: Codex %s needs a workspace inside a git repository (%s is not in one); "
+            "run git init in the folder or use a workspace inside a repository" % (profile, repo))
     if context is not None:
         if not isinstance(context, ProfileContext):
             raise CrossReviewError(EXIT_INVALID_INPUT, "invalid trusted profile context")
