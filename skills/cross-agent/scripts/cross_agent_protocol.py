@@ -1,5 +1,6 @@
 """Host-owned protocol v1, installed resource scope, and explicit owner adapter I/O."""
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -12,7 +13,33 @@ HOST_FIELDS = frozenset(('schema_version', 'protocol_version', 'task_id', 'sessi
 
 
 class ProtocolError(ValueError):
-    """Unavailable/incompatible trusted protocol input, before model dispatch."""
+    """Unavailable/incompatible trusted protocol input, before model dispatch.
+
+    An owner adapter failure also carries stage and a bounded, redacted stderr excerpt."""
+    stage = None
+    owner_error = None
+
+
+STDERR_LIMIT = 500
+_SECRET_NAME = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH', re.I)
+
+
+def adapter_stderr(text):
+    """Bounded adapter stderr for messages: control characters become spaces, values of
+    secret-looking environment variables are masked, and the text is cut to STDERR_LIMIT."""
+    import os
+    text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text or '').strip()
+    for name, value in os.environ.items():
+        if len(value) >= 6 and _SECRET_NAME.search(name):
+            text = text.replace(value, '***')
+    return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT] + '...(truncated)'
+
+
+def _adapter_error(message, stage, stderr):
+    detail = adapter_stderr(stderr)
+    error = ProtocolError(message + (': ' + detail if detail else ''))
+    error.stage, error.owner_error = stage, detail or None
+    return error
 
 
 def validate_binding(value, required=()):
@@ -113,6 +140,7 @@ def adapter_call(binding, stage, host, payload, *, timeout=30):
     request = envelope(dict(host, schema_version=1, protocol_version=1,
                             owner_id=binding['owner_id'], adapter_id=binding['adapter_id'],
                             contract_version=binding['contract_version'], stage=stage), payload)
+    process = None
     try:
         process = subprocess.run([str(interpreter), str(entry), '--stage', stage],
             input=json.dumps(request), capture_output=True, text=True, timeout=timeout,
@@ -121,9 +149,12 @@ def adapter_call(binding, stage, host, payload, *, timeout=30):
                  'CROSS_AGENT_DELEGATED': '1', 'CROSS_REVIEW_DEPTH': '1'}, check=False)
         response = json.loads(process.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
-        raise ProtocolError('Owner adapter failed: ' + stage) from exc
+        stderr = process.stderr if process is not None else getattr(exc, 'stderr', None)
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode('utf-8', 'replace')
+        raise _adapter_error('Owner adapter failed: ' + stage, stage, stderr) from exc
     if process.returncode or not isinstance(response, dict):
-        raise ProtocolError('Owner adapter rejected: ' + stage)
+        raise _adapter_error('Owner adapter rejected: ' + stage, stage, process.stderr)
     expected = {'schema_version': 1, 'protocol_version': 1,
                 'owner_id': binding['owner_id'], 'adapter_id': binding['adapter_id'],
                 'contract_version': binding['contract_version'], 'stage': stage}

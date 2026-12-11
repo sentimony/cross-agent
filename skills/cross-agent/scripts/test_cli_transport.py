@@ -79,6 +79,27 @@ class ClaudeOrchestratorProfile(unittest.TestCase):
         self.build(with_evidence('owner attested', 'owner attested'), transport.build_resume_command)
         self.build(with_evidence('owner attested', ''))
 
+    def test_wrong_evidence_type_is_invalid_not_missing(self):
+        def with_evidence(fresh, resume):
+            return transport.VerifiedProfilePolicy('claude-code', str(self.repo), fresh, resume,
+                                                   ('read', 'write-workspace', 'orchestrate'), True, False)
+        with self.assertRaises(transport.CrossReviewError) as caught:
+            self.build(with_evidence(['probe 1', 'probe 2'], 'owner attested'))
+        message = caught.exception.message
+        self.assertIn('invalid_fields: ["fresh_evidence: expected non-empty string, got list"]', message)
+        self.assertNotIn('missing_fields', message)
+        with self.assertRaises(transport.CrossReviewError) as caught:
+            self.build(with_evidence(['a'], ['b']), transport.build_resume_command)
+        message = caught.exception.message
+        self.assertIn('fresh_evidence: expected non-empty string, got list', message)
+        self.assertIn('resume_evidence: expected non-empty string, got list', message)
+        with self.assertRaises(transport.CrossReviewError) as caught:
+            self.build(with_evidence('', ['b']), transport.build_resume_command)
+        message = caught.exception.message
+        self.assertIn('missing_fields: ["fresh_evidence"]', message)
+        self.assertIn('invalid_fields: ["resume_evidence: expected non-empty string, got list"]', message)
+        self.build(with_evidence('owner attested', ['unused on a fresh run']))
+
     def test_claude_execution_needs_explicit_orchestrate_action(self):
         for pol in (policy(self.repo, actions=('read', 'write-workspace')),
                     policy(self.repo, delegation_blocked=False),
@@ -92,11 +113,11 @@ class ClaudeOrchestratorProfile(unittest.TestCase):
     def test_codex_execution_still_requires_config_isolation(self):
         pol = policy(self.repo, family='codex', config_isolated=False)
         with self.assertRaises(transport.CrossReviewError):
-            transport.build_run_command('codex', self.repo, self.repo, 'gpt-6.1-sol', 'high',
+            transport.build_run_command('codex', self.repo, self.repo, 'gpt-6.2-sol', 'high',
                                         SESSION, untrusted=[], profile='execution',
                                         context=context(pol))
         with self.assertRaises(transport.CrossReviewError):
-            transport.build_run_command('codex', self.repo, self.repo, 'gpt-6.1-sol', 'high',
+            transport.build_run_command('codex', self.repo, self.repo, 'gpt-6.2-sol', 'high',
                                         SESSION, untrusted=[], profile='execution',
                                         context=context(policy(self.repo, family='codex',
                                                                config_isolated=True)))
@@ -435,8 +456,10 @@ print(json.dumps({'type':'result','is_error':False,'session_id':sid,'total_cost_
         self.assertEqual(adopt_session(issue, agent, cli), sid)
         for other in (replace(issue, canonical_issue='43'), self.host.task_context):
             with self.subTest(issue=other.canonical_issue):
-                with self.assertRaisesRegex(StateError, 'PROVIDER_SESSION_OWNED'):
+                with self.assertRaisesRegex(StateError, 'PROVIDER_SESSION_OWNED') as caught:
                     adopt_session(other, agent, cli)
+                self.assertIn('registry session_id %s' % sid, str(caught.exception))
+                self.assertIn('run --session %s' % sid, str(caught.exception))
 
     def test_transcript_lookup_uses_the_child_environment(self):
         import os
@@ -685,7 +708,7 @@ class FullAccessProfile(unittest.TestCase):
         self.repo = Path(self.tmp.name).resolve()
 
     def codex(self, builder, profile, context):
-        return builder('codex', self.repo, self.repo, 'gpt-6.1-sol', 'high', SESSION,
+        return builder('codex', self.repo, self.repo, 'gpt-6.2-sol', 'high', SESSION,
                        untrusted=[str(self.repo)], profile=profile, context=context)
 
     def claude(self, builder, profile, context):
@@ -707,6 +730,16 @@ class FullAccessProfile(unittest.TestCase):
         self.assertEqual(run[run.index('-s') + 1], 'read-only')
         resume = self.codex(transport.build_resume_command, 'read-only', None)
         self.assertIn('sandbox_mode="read-only"', resume)
+
+    def test_codex_full_skips_the_git_repo_check_and_other_profiles_keep_it(self):
+        # self.repo is a plain directory, not a git work tree.
+        pol = policy(self.repo, family='codex', config_isolated=True,
+                     actions=('read', 'write-workspace'))
+        for builder in (transport.build_run_command, transport.build_resume_command):
+            self.assertIn('--skip-git-repo-check', self.codex(builder, 'full', full_context()))
+            self.assertNotIn('--skip-git-repo-check', self.codex(builder, 'read-only', None))
+            self.assertNotIn('--skip-git-repo-check', self.codex(
+                builder, 'no-network', full_context(profile='no-network', pol=pol)))
 
     def test_claude_full_adds_web_tools_and_keeps_mcp_denied(self):
         argv = self.claude(transport.build_run_command, 'full', full_context())

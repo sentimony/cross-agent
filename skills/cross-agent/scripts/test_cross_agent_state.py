@@ -92,7 +92,7 @@ class StateTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.ctx = TaskContext(str(self.root / 'private'), 'repo:canonical', 'conversation')
-        self.agent = AgentChoice('codex', 'gpt-6.1-sol', 'low', 'review', 'read-only', False)
+        self.agent = AgentChoice('codex', 'gpt-6.2-sol', 'low', 'review', 'read-only', False)
 
     def choose(self, request=None, ctx=None, agent=None, role='review', profile='read-only'):
         return select_session(request or Request('review'), ctx or self.ctx,
@@ -141,6 +141,24 @@ class StateTests(unittest.TestCase):
         explicit = self.choose(Request('x', session_selector=writer.session_id),
                                role='execution', profile='full')
         self.assertEqual(explicit.reason, 'INCOMPATIBLE_SESSION')
+
+    def test_incompatible_session_names_the_differing_fields(self):
+        writer = self.choose(role='execution', profile='no-network')
+        full = self.choose(Request('x', session_selector=writer.session_id),
+                           role='execution', profile='full')
+        self.assertEqual(full.reason, 'INCOMPATIBLE_SESSION')
+        self.assertIn('profile: session no-network, request full', full.detail)
+        self.assertNotIn('role:', full.detail)
+        self.assertIn('--mode', full.detail)
+        self.assertIn('"profile"', full.detail)
+        review = self.choose(Request('x', session_selector=writer.session_id))
+        self.assertIn('role: session execution, request review', review.detail)
+        self.assertIn('profile: session no-network, request read-only', review.detail)
+        other = self.choose(Request('x', new_session=True))
+        model = self.choose(Request('x', session_selector=other.session_id),
+                            agent=replace(self.agent, model='other'))
+        self.assertIn('model: session', model.detail)
+        self.assertNotIn('--mode', model.detail)
 
     def test_legacy_execution_profile_is_stored_and_resumed_as_no_network(self):
         first = self.choose(role='execution', profile='execution')
@@ -218,7 +236,7 @@ class StateTests(unittest.TestCase):
 from cross_agent_state import *
 from cross_agent_request import *
 c=TaskContext(sys.argv[1], 'repo:canonical', 'conversation')
-a=AgentChoice('codex','gpt-6.1-sol','low','review','read-only',False)
+a=AgentChoice('codex','gpt-6.2-sol','low','review','read-only',False)
 d=select_session(Request('x',session_selector=sys.argv[2]),c,a,'review','read-only')
 try:
  reserve_session(c,d,'/other')
@@ -242,7 +260,7 @@ sys.exit(1)
 from cross_agent_state import *
 c=TaskContext(sys.argv[1],'repo:canonical','conversation')
 from cross_agent_request import Request, AgentChoice
-a=AgentChoice('codex','gpt-6.1-sol','low','review','read-only',False)
+a=AgentChoice('codex','gpt-6.2-sol','low','review','read-only',False)
 d=select_session(Request('x',session_selector=sys.argv[3]),c,a,'review','read-only')
 print(reserve_session(c,d,'/crashed/artifacts'))
 """
@@ -433,7 +451,7 @@ print(reserve_session(c,d,'/crashed/artifacts'))
 from cross_agent_state import *
 from cross_agent_request import *
 c=TaskContext(sys.argv[1],'repo:canonical','conversation')
-a=AgentChoice('codex','gpt-6.1-sol','low','review','read-only',False)
+a=AgentChoice('codex','gpt-6.2-sol','low','review','read-only',False)
 d=select_session(Request('x',session_selector=sys.argv[2]),c,a,'review','read-only')
 r=reserve_session(c,d,'/concurrent-artifacts')
 print('reserved',flush=True)

@@ -19,7 +19,8 @@ import uuid
 import cross_agent_state as state_store
 import cross_agent_patch as patch_capture
 import cli_transport as transport
-from cross_agent_protocol import (ProtocolError, validate_binding, load_skill_context, adapter_call, prepare_stop)
+from cross_agent_protocol import (ProtocolError, validate_binding, load_skill_context, adapter_call, prepare_stop,
+                                  adapter_stderr)
 from cross_agent_profiles import WRITER_PROFILES, profile_grants
 from cross_agent_request import (AgentGroup, FAMILIES, FORM_HINT, default_groups, load_config, parse_request,
                                  reject_duplicate_recipients, resolve_agents, UnavailableError)
@@ -155,6 +156,15 @@ def _defer_sigterm():
         yield
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+def _owner_rejection(message, stage, payload):
+    """A ProtocolError for an adapter reply with accepted != true, keeping a bounded reason."""
+    reason = payload.get('reason') if isinstance(payload, dict) else None
+    detail = adapter_stderr(reason) if isinstance(reason, str) else None
+    error = ProtocolError(message + (': ' + detail if detail else ''))
+    error.stage, error.owner_error = stage, detail
+    return error
 
 
 def _process(argv, brief, run, host, env):
@@ -573,6 +583,16 @@ def dispatch(request, host_context):
         except ProtocolError as exc:
             return DispatchResult(target_identity=fresh, results=[{'status': 'UNAVAILABLE', 'reason': str(exc), 'artifacts': {}}])
     host = replace(host, skill_context=skill)
+    # A review of a changed target does not inherit the earlier reviewer's session: it starts a
+    # new task unless the host named its continuation (--session, --task, --new).
+    skipped = None
+    for group, agent in zip(groups, preflight):
+        if not isinstance(agent, UnavailableError):
+            skipped = state_store.changed_review_target(
+                replace(request, agent_groups=(group,)), host.task_context, agent, fresh)
+            if skipped:
+                request = replace(request, task_selector='new')
+                break
     host = replace(host, target_identity=fresh,
                    task_context=replace(host.task_context, canonical_issue=None)
                    if request.task_selector == 'new' else host.task_context)
@@ -580,6 +600,11 @@ def dispatch(request, host_context):
     if any(not isinstance(a, UnavailableError) and a.family == 'codex' and a.profile == 'no-network'
            for a in preflight):
         result.warnings.append(CODEX_NO_NETWORK_WARNING)
+    if skipped:
+        result.warnings.append(
+            'review target changed since the previous run of session %s (task %s, %d earlier runs): '
+            'started a new task; pass --session %s to continue that session'
+            % (skipped['session_id'], skipped['task_id'], skipped['earlier_runs'], skipped['session_id']))
     if not groups:
         result.results.append({'status': 'UNAVAILABLE', 'reason': 'no configured other agents'})
     for group, agent in zip(groups, preflight):
@@ -591,6 +616,8 @@ def dispatch(request, host_context):
                  'granted': None if isinstance(agent, UnavailableError)
                  else profile_grants(agent.family, agent.profile),
                  'actions_observed': None, 'subagents': {'observed': None, 'unexpected': None}}
+        if skipped:
+            entry['continuation_skipped'] = {k: skipped[k] for k in ('task_id', 'session_id', 'earlier_runs')}
         result.results.append(entry)
         run = run_id = decision = previous_run = patch_lock = None
         cancelled = adopted = False
@@ -614,7 +641,7 @@ def dispatch(request, host_context):
             entry.update(task_id=decision.task_id, session_id=decision.session_id,
                          role=decision.role, profile=decision.profile, selection_reason=decision.reason)
             if decision.status != 'READY':
-                raise StateError(decision.reason)
+                raise StateError(decision.reason + (': ' + decision.detail if decision.detail else ''))
             result.task_id = decision.task_id
             if decision.resume and not decision.cli_session_id:
                 raise UnavailableError('resume identity unavailable; use --new for a fresh session')
@@ -729,14 +756,26 @@ def dispatch(request, host_context):
                     owner_host = dict(_owner_host(host, request), task_id=decision.task_id,
                                       session_id=decision.session_id, run_id=run_id,
                                       provider_id=entry['cli_session_id'])
-                    validated = adapter_call(host.integration, 'validate', json.loads(json.dumps(owner_host)),
-                        {'result': dict(entry)}, timeout=host.timeout_seconds)
-                    if validated.get('accepted') is not True:
-                        raise ProtocolError('Owner adapter rejected domain result')
-                    intake = adapter_call(host.integration, 'intake', json.loads(json.dumps(owner_host)),
-                        {'result': dict(entry)}, timeout=host.timeout_seconds)
-                    if intake.get('accepted') is not True:
-                        raise ProtocolError('Owner adapter rejected domain intake')
+                    stage = 'validate'
+                    try:
+                        validated = adapter_call(host.integration, 'validate', json.loads(json.dumps(owner_host)),
+                            {'result': dict(entry)}, timeout=host.timeout_seconds)
+                        if validated.get('accepted') is not True:
+                            raise _owner_rejection('Owner adapter rejected domain result', 'validate', validated)
+                        stage = 'intake'
+                        intake = adapter_call(host.integration, 'intake', json.loads(json.dumps(owner_host)),
+                            {'result': dict(entry)}, timeout=host.timeout_seconds)
+                        if intake.get('accepted') is not True:
+                            raise _owner_rejection('Owner adapter rejected domain intake', 'intake', intake)
+                    except ProtocolError as exc:
+                        # The completed answer stays in entry['output']; owner_stage tells
+                        # the host that the report exists but the owner adapter refused it.
+                        entry['owner_stage'] = exc.stage or stage
+                        if exc.owner_error:
+                            entry['owner_error'] = exc.owner_error
+                            with (run / 'run.log').open('ab') as log:
+                                log.write(('\nowner adapter %s: %s\n' % (entry['owner_stage'], exc.owner_error)).encode('utf-8'))
+                        raise
                     entry['integration'] = {k: host.integration[k] for k in
                         ('owner_id', 'adapter_id', 'contract_version', 'protocol_version')}
                     entry['domain_result'] = validated

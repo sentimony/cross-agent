@@ -10,11 +10,11 @@ from cross_agent_profiles import PROFILE_ALIASES, PROFILES, WRITER_PROFILES, can
 FAMILIES = {'codex': 'codex', 'claude': 'claude-code', 'claude-code': 'claude-code',
             'gemini': 'antigravity', 'antigravity': 'antigravity', 'agy': 'antigravity'}
 ALIASES = {
-    'codex': {'sol': 'gpt-6.1-sol', 'terra': 'gpt-6.1-terra', 'astra': 'gpt-6-astra', 'luna': 'gpt-6-luna',
+    'codex': {'sol': 'gpt-6.2-sol', 'terra': 'gpt-6.1-terra', 'astra': 'gpt-6-astra', 'luna': 'gpt-6-luna',
               'lune': 'gpt-6.1-lune'},
     'claude-code': {'opus': 'claude-opus-5-5', 'sonnet': 'claude-sonnet-5-5',
                     'haiku': 'claude-haiku-5-5', 'fable': 'claude-fable-5-1'},
-    'antigravity': {'argon': 'gemini-4-argon', 'flash': 'gemini-3.8-flash'}}
+    'antigravity': {'carbon': 'gemini-4-carbon', 'argon': 'gemini-4-argon', 'flash': 'gemini-3.8-flash'}}
 EFFORTS = frozenset(('low', 'medium', 'high', 'xhigh', 'max'))
 STATUSES = frozenset(('supported', 'requires-live-probe', 'unavailable'))
 
@@ -344,7 +344,9 @@ def resolve_agents(request: Request, config: AgentConfig, host_family: str) -> l
         if model in policy.subagent_models and model not in policy.models:
             raise ValueError('model %s is allowed only as a subagent and cannot be launched' % model)
         if model not in policy.models or effort not in policy.models[model]:
-            raise ValueError('unknown or unauthorized model/effort')
+            raise ValueError('unknown or unauthorized model/effort: %s %s %s is not in the configured '
+                             'allowlist; allow it in config/default.json (bundled default) or in '
+                             'the file passed with --config' % (group.family, model, effort))
         if config.profile not in policy.profiles or policy.capabilities.get(config.profile) != 'supported':
             raise UnavailableError('profile requires verified adapter support: ' + config.profile)
         if group.family == 'antigravity' and config.profile != 'read-only':

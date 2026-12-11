@@ -39,6 +39,36 @@ class AdapterIOTests(unittest.TestCase):
             response['owner_id']='forged'
             with patch('cross_agent_protocol.subprocess.run',return_value=Mock(returncode=0,stdout=json.dumps(response))):
                 with self.assertRaises(ProtocolError):adapter_call(binding,'prepare',{}, {})
+    def _adapter(self, root, body):
+        import sys
+        entry = root / 'adapter.py'
+        entry.write_text(body)
+        return {'owner_id': 'fixture.owner', 'adapter_id': 'fixture', 'contract_version': 1,
+                'protocol_version': 1, 'capabilities': ['prepare', 'validate', 'intake'],
+                'installed_root': str(root), 'entrypoint': str(entry), 'interpreter': sys.executable}
+
+    def test_adapter_stderr_reaches_the_error_bounded_and_without_secrets(self):
+        import tempfile
+        from unittest.mock import patch
+        from pathlib import Path
+        from cross_agent_protocol import adapter_call, STDERR_LIMIT
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("review summary and findings disagree")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {}, {})
+            self.assertIn('Owner adapter failed: validate: review summary and findings disagree', str(caught.exception))
+            self.assertEqual(caught.exception.stage, 'validate')
+            self.assertEqual(caught.exception.owner_error, 'review summary and findings disagree')
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("token hunter2-secret-value " + "x" * 5000)\nsys.exit(1)\n')
+            with patch.dict('os.environ', {'FIXTURE_API_TOKEN': 'hunter2-secret-value'}):
+                with self.assertRaises(ProtocolError) as caught:
+                    adapter_call(binding, 'validate', {}, {})
+            self.assertNotIn('hunter2-secret-value', str(caught.exception))
+            self.assertIn('***', caught.exception.owner_error)
+            self.assertLessEqual(len(caught.exception.owner_error), STDERR_LIMIT + 20)
+            self.assertTrue(caught.exception.owner_error.endswith('(truncated)'))
+
     def test_nested_direct_adapter_call_cannot_spawn(self):
         from unittest.mock import patch
         from cross_agent_protocol import adapter_call

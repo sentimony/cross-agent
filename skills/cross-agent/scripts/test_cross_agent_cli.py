@@ -45,7 +45,7 @@ if 'DIRTY_SUBMODULE' in brief:
     Path('submodule/new.txt').write_text('not part of the outer patch')
 sid = str(uuid.uuid4())
 print(json.dumps({'type': 'thread.started', 'thread_id': sid}), flush=True)
-print(json.dumps({'type': 'session_meta', 'payload': {'model': 'gpt-6.1-sol', 'reasoning_effort': 'low'}}), flush=True)
+print(json.dumps({'type': 'session_meta', 'payload': {'model': 'gpt-6.2-sol', 'reasoning_effort': 'low'}}), flush=True)
 answer = {'schema_version': 1, 'status': 'COMPLETED', 'output': ' '.join(args)}
 if 'PATCH_HANDOFF' in brief:
     Path('partial.txt').write_text('partial changes')
@@ -322,7 +322,7 @@ class RunTests(CliFixture):
         self.assertTrue(doc['dry_run'])
         recipient = doc['recipients'][0]
         self.assertEqual((recipient['family'], recipient['model'], recipient['effort'], recipient['profile'],
-                          recipient['available']), ('codex', 'gpt-6.1-sol', 'low', 'full', True))
+                          recipient['available']), ('codex', 'gpt-6.2-sol', 'low', 'full', True))
         self.assertEqual(recipient['granted']['network'], 'allowed')
         self.assertFalse((self.state() / 'registry').exists())
         self.assertFalse((self.state() / 'artifacts').exists())
@@ -368,6 +368,45 @@ class RunTests(CliFixture):
         self.assertEqual((second['action'], second['reason'], second['task']),
                          ('new', 'CHANGED_EFFORT', 'new'))
         self.assertFalse((self.state() / 'registry').exists())
+
+    def commit_again(self):
+        subprocess.run([GIT, '-C', str(self.repo), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                        'commit', '--allow-empty', '-m', 'next target'], check=True, capture_output=True)
+
+    def test_review_of_a_changed_target_starts_a_new_task_unless_continued_explicitly(self):
+        args = ('--mode', 'read-only', *self.brief(), 'codex sol low')
+        result, first = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        old = first['results'][0]
+        result, same = self.run_cli('run', '--dry-run', *args)
+        self.assertEqual(same['recipients'][0]['session']['action'], 'resume')
+        self.assertNotIn('target_changed', same['recipients'][0]['session'])
+        self.commit_again()
+        result, doc = self.run_cli('run', '--dry-run', *args)
+        session = doc['recipients'][0]['session']
+        self.assertEqual((session['action'], session['task'], session['target_changed']),
+                         ('new', 'new', True))
+        self.assertEqual((session['previous_session_id'], session['previous_task'], session['earlier_runs']),
+                         (old['session_id'], old['task_id'], 1))
+        self.assertEqual(session['continue_with'], '--session ' + old['session_id'])
+        result, doc = self.run_cli('run', '--dry-run', '--session', old['session_id'], *args)
+        session = doc['recipients'][0]['session']
+        self.assertEqual((session['action'], session['session_id']), ('resume', old['session_id']))
+        self.assertNotIn('target_changed', session)
+        result, second = self.run_cli('run', *args)
+        entry = second['results'][0]
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotEqual(entry['task_id'], old['task_id'])
+        self.assertNotEqual(entry['session_id'], old['session_id'])
+        self.assertEqual(entry['continuation_skipped']['session_id'], old['session_id'])
+        self.assertTrue(any('--session ' + old['session_id'] in w for w in second['warnings']))
+        self.commit_again()
+        result, third = self.run_cli('run', '--session', old['session_id'], *args)
+        entry = third['results'][0]
+        # The fake CLI invents a new provider session per call, so the resumed run itself fails.
+        self.assertEqual((entry['session_id'], entry['task_id']), (old['session_id'], old['task_id']))
+        self.assertNotIn('continuation_skipped', entry)
+        self.assertEqual(entry['selection_reason'], 'RESUME')
 
     def test_dry_run_reports_a_blocked_selection(self):
         result, doc = self.run_cli('run', '--dry-run', '--task', 'nope', *self.brief(), 'codex sol low')
@@ -594,13 +633,13 @@ class ControlFixture(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         config = {'schema_version': 1, 'agents': {'codex': {
-            'models': {'gpt-6.1-sol': ['low']}, 'default_model': 'gpt-6.1-sol', 'default_effort': 'low',
+            'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol', 'default_effort': 'low',
             'profiles': ['read-only', 'no-network', 'full'],
             'capabilities': {'read-only': 'supported', 'no-network': 'supported', 'full': 'supported'}}}}
         self.ctx = TaskContext(str(self.root / 'registry'), str(self.root), 'conversation')
         self.host = HostContext(load_config(host_config=config, role='execution', profile='full'),
                                 self.ctx, 'claude', str(self.root), str(self.root / 'artifacts'), {})
-        agent = AgentChoice('codex', 'gpt-6.1-sol', 'low', 'execution', 'full', False)
+        agent = AgentChoice('codex', 'gpt-6.2-sol', 'low', 'execution', 'full', False)
         self.decision = select_session(Request('x'), self.ctx, agent, 'execution', 'full')
         (self.root / 'artifact').mkdir()
 
@@ -830,7 +869,7 @@ class ShowTests(CliFixture):
         shown, _ = self.run_cli('show', str(path))
         self.assertEqual(shown.returncode, 0, shown.stdout + shown.stderr)
         header, _, text = shown.stdout.partition('\n')
-        self.assertTrue(header.startswith('[1/1] COMPLETED codex gpt-6.1-sol low session='), header)
+        self.assertTrue(header.startswith('[1/1] COMPLETED codex gpt-6.2-sol low session='), header)
         self.assertIn('danger-full-access', text)
 
     def test_show_reads_a_result_json_from_status(self):

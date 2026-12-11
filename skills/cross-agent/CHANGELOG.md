@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.0.19 - 2026-12-11
+
+1. The bundled default names `gpt-6.2-sol` as the Codex default and `gemini-4-carbon` as
+   the Antigravity default; `gpt-6.1-sol` and `gemini-4-argon` stay selectable. The alias
+   `sol` resolves to `gpt-6.2-sol`, the new alias `carbon` to `gemini-4-carbon`, and the
+   price table knows `gpt-6.2-sol` (skills-aiassist#329).
+2. `configuration.md` describes the recipe "copy the bundled default and add one model", and
+   the refusal for an unknown model or effort names the family, model and effort and says to
+   allow it in `config/default.json` or `--config` (skills-aiassist#329).
+3. A host policy evidence field of the wrong type (a list instead of a string) is reported as
+   `invalid_fields` with the expected type, no longer as `missing_fields`; `protocol.md`
+   shows the `no-network` `policy` block (skills-aiassist#305).
+4. `INCOMPATIBLE_SESSION` names each differing field with the stored and requested value
+   and how to align a profile or role difference; `PROVIDER_SESSION_OWNED` names the owning
+   registry `session_id`; `sessions.md` covers continuing an adopted `no-network` session
+   and previewing `adopt` (skills-aiassist#306).
+5. A refusal by the owner adapter keeps the cause: the result adds `owner_stage` and
+   `owner_error` (adapter stderr or `reason`, redacted and cut to 500 characters, also in
+   `run.log`), and the reviewer's `output` stays; `BLOCKED` dry-run sessions gain `detail`
+   (skills-aiassist#313).
+6. A review (role `review` or profile `read-only`) whose target identity differs from the
+   previous run of the session it would resume starts a new task by default; `--session`,
+   `--task` or `--new` continue as before. `run --dry-run` shows `target_changed`, the previous
+   task and session, `earlier_runs` and `continue_with`; the result adds
+   `continuation_skipped` and a warning (skills-aiassist#196).
+7. Codex `full` runs pass `--skip-git-repo-check`, so a workspace outside git works;
+   `SKILL.md` and `cli-runtime.md` state the separate `"role": "execution"` host file for an
+   execution run and the git requirement of the other Codex profiles (skills-aiassist#350).
+
 ## 0.0.18 - 2026-12-08
 
 1. `--patch-base` captures the completed writer's changes from a dedicated linked worktree

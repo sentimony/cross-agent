@@ -64,13 +64,13 @@ DEPTH_VAR = "CROSS_REVIEW_DEPTH"
 
 
 REVIEWERS = {
-    "codex": {"cli": "codex", "model": "gpt-6.1-sol", "effort": "low",
+    "codex": {"cli": "codex", "model": "gpt-6.2-sol", "effort": "low",
               "env_prefixes": ("CODEX_", "OPENAI_"), "priced": True},
     "claude-code": {"cli": "claude", "model": "claude-opus-5-5", "effort": "medium",
                     "env_prefixes": ("ANTHROPIC_", "CLAUDE_CONFIG_DIR",
                                      "CLAUDE_CODE_USE_", "CLAUDE_CODE_OAUTH_TOKEN"),
                     "priced": True},
-    "antigravity": {"cli": "agy", "model": "gemini-4-argon", "effort": "medium",
+    "antigravity": {"cli": "agy", "model": "gemini-4-carbon", "effort": "medium",
                     "env_prefixes": ("AGY_", "GEMINI_API_KEY"), "priced": False},
 }
 
@@ -109,6 +109,7 @@ PRICES_AS_OF = "2026-10-10"
 
 
 PRICES = {
+    "gpt-6.2-sol": (2.00, 0.10, 10.00),
     "gpt-6.1-sol": (2.00, 0.10, 10.00),
     "gpt-6-sol": (2.00, 0.20, 10.00),
     "gpt-6-astra": (10.00, 1.00, 50.00),
@@ -291,14 +292,21 @@ def _profile_policy(reviewer, repo, profile, context, resume=False):
             or (resume and (not isinstance(policy.resume_evidence, str)
                             or not policy.resume_evidence.strip()))):
         missing = []
+        invalid = []
         if isinstance(policy, VerifiedProfilePolicy):
-            if not isinstance(policy.fresh_evidence, str) or not policy.fresh_evidence.strip():
-                missing.append("fresh_evidence")
-            if resume and (not isinstance(policy.resume_evidence, str) or not policy.resume_evidence.strip()):
-                missing.append("resume_evidence")
+            for name, needed in (("fresh_evidence", True), ("resume_evidence", resume)):
+                value = getattr(policy, name)
+                if not needed:
+                    continue
+                if value is None or (isinstance(value, str) and not value.strip()):
+                    missing.append(name)
+                elif not isinstance(value, str):
+                    invalid.append("%s: expected non-empty string, got %s" % (name, type(value).__name__))
         message = "UNAVAILABLE: execution needs verified scoped host policy"
         if missing:
             message += "; missing_fields: " + json.dumps(missing)
+        if invalid:
+            message += "; invalid_fields: " + json.dumps(invalid)
         raise CrossReviewError(EXIT_INVALID_INPUT, message)
 
 
@@ -545,6 +553,13 @@ def identity_diff(previous, current):
             for key in sorted(set(previous) | set(current)) if previous.get(key) != current.get(key)}
 
 
+def _codex_git_flags(profile: str) -> list:
+    """Codex refuses a workspace outside a git work tree unless told otherwise. Only the
+    owner's `full` profile passes the flag, so an execution run may use a scratch directory
+    that is not a repository; the other profiles keep the check and need a git workspace."""
+    return ["--skip-git-repo-check"] if profile == "full" else []
+
+
 def build_run_command(reviewer: str, repo: Path, run_dir: Path,
                       model: str, effort: str, session_id: str,
                       untrusted=None, *, profile="read-only", context=None) -> list:
@@ -568,7 +583,7 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
     if reviewer == "codex":
         if untrusted is None:
             untrusted = codex_untrusted_paths(repo)
-        return (["codex", "exec", "--json"] + ["-s", _CODEX_SANDBOX[profile]]
+        return (["codex", "exec", "--json"] + _codex_git_flags(profile) + ["-s", _CODEX_SANDBOX[profile]]
                 + ["-m", model, "-c", 'model_reasoning_effort="%s"' % effort,
                    "-c", _codex_untrusted_override(untrusted),
                    "-C", str(repo), "-o", str(Path(run_dir) / "review.md"), "-"])
@@ -601,7 +616,7 @@ def build_resume_command(reviewer: str, repo: Path, run_dir: Path,
     if reviewer == "codex":
         if untrusted is None:
             untrusted = codex_untrusted_paths(repo)
-        return (["codex", "exec", "resume", "--json", "-m", model,
+        return (["codex", "exec", "resume", "--json"] + _codex_git_flags(profile) + ["-m", model,
                  "-c", 'model_reasoning_effort="%s"' % effort]
                 + ["-c", 'sandbox_mode="%s"' % _CODEX_SANDBOX[profile]]
                 + ["-c", _codex_untrusted_override(untrusted)]

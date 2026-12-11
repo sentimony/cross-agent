@@ -136,11 +136,25 @@ def format_rows(rows):
         r['result_path'] or '-') for r in rows)
 
 
+def _target_note(changed):
+    return {'target_changed': True, 'previous_task': changed['task_id'],
+            'previous_session_id': changed['session_id'], 'earlier_runs': changed['earlier_runs'],
+            'continue_with': '--session ' + changed['session_id']}
+
+
 def _preview_session(entry, request, group, host, agent, carry):
     """Add the read-only session selection to a dry-run recipient. carry holds the shared
     registry copy and the task pinned for the next recipients, as the real run pins it after
     its first one."""
     single = replace(request, agent_groups=(group,))
+    if 'changed' not in carry:
+        # The same rule as dispatch: a review of a changed target starts a new task.
+        carry['changed'] = state_store.changed_review_target(single, host.task_context, agent,
+                                                             host.target_identity)
+        if carry['changed']:
+            carry['new_task'] = True
+    if carry.get('new_task'):
+        single = replace(single, task_selector='new')
     if carry.get('task'):
         single = replace(single, task_selector=carry['task'])
     try:
@@ -153,12 +167,16 @@ def _preview_session(entry, request, group, host, agent, carry):
         return
     if decision.status != 'READY':
         entry['session'] = {'action': 'blocked', 'reason': decision.reason}
+        if decision.detail:
+            entry['session']['detail'] = decision.detail
         return
     entry['session'] = {'action': 'resume' if decision.resume else 'new', 'reason': decision.reason,
                         'task': 'new' if new_task else decision.task_id,
                         'session_id': None if not decision.resume else decision.session_id,
                         'cli_session_id': decision.cli_session_id if decision.resume else None,
                         'earlier_runs': runs}
+    if carry.get('changed'):
+        entry['session'].update(_target_note(carry['changed']))
     carry.setdefault('task', decision.task_id)
 
 
