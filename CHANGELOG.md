@@ -9,7 +9,7 @@
    behind `INCOMPATIBLE_SESSION` and the owner of `PROVIDER_SESSION_OWNED`, and keeps the
    owner adapter's refusal reason in the result. Issues skills-aiassist#329, #305, #306, #313.
    A review of a changed target starts a new task unless `--session` continues the old one
-   (#196); a Codex `full` run may use a workspace outside git and `SKILL.md` names the
+   or the host JSON names a `canonical_issue` (#196); a Codex `full` run may use a workspace outside git and `SKILL.md` names the
    execution host file (#350).
 3. The three platform manifests carry `0.0.19`.
 

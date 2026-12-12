@@ -68,6 +68,11 @@ class AdapterIOTests(unittest.TestCase):
             self.assertIn('***', caught.exception.owner_error)
             self.assertLessEqual(len(caught.exception.owner_error), STDERR_LIMIT)
             self.assertTrue(caught.exception.owner_error.endswith('(truncated)'))
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("context carried ctx-hunter3-value")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'service_token': 'ctx-hunter3-value'}}, {})
+            self.assertNotIn('ctx-hunter3-value', str(caught.exception))
+            self.assertEqual(caught.exception.owner_error, 'context carried ***')
 
     def test_nested_direct_adapter_call_cannot_spawn(self):
         from unittest.mock import patch

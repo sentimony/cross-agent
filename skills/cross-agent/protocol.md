@@ -186,7 +186,7 @@ omitted):
    over `results`, also for one recipient.
 2. `status` is one of the generic statuses. When the owner adapter refuses a completed
    report, the recipient is `FAILED` and adds `owner_stage` (`validate` or `intake`) and,
-   when the adapter gave one, `owner_error` (its stderr or `reason`, redacted and cut to
+   when the adapter gave one, `owner_error` (its stderr or `reason`, with the values of secret-named environment variables and request fields masked, cut to
    500 characters, also appended to `run.log`); `output` keeps the reviewer's report.
    A recipient that did not finish has no
    `output` or a partial one and carries `reason`. `CONSULTATION_REQUIRED` and

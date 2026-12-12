@@ -452,6 +452,15 @@ class RunTests(CliFixture):
             self.assertIn('UNAVAILABLE', text)
             self.assertIn('git init', text)
 
+    def test_run_outside_git_stays_blocked_for_a_recipient_that_is_not_codex(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--host-family', 'codex', '--conversation-id', 'c',
+                                   '--mode', 'read-only', '--dry-run', *self.brief(), 'claude opus low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(doc['status'], 'BLOCKED')
+        self.assertIn('not a git work tree with a commit', doc['reason'])
+
     def test_a_repository_without_a_commit_still_blocks_a_run(self):
         empty = self.root / 'empty'
         empty.mkdir()

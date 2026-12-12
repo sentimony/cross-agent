@@ -463,6 +463,19 @@ def _load_host_document(args, create_state):
     return raw
 
 
+def _require_codex_recipients(host, args, error):
+    """Without a git target identity only Codex recipients may run: any other recipient keeps
+    the original refusal."""
+    request = _request(args)
+    for group in request.agent_groups or default_groups(host.config, host.host_family):
+        try:
+            agent = resolve_agents(replace(request, agent_groups=(group,)), host.config, host.host_family)[0]
+        except (ValueError, UnavailableError):
+            continue
+        if agent.family != 'codex':
+            raise error
+
+
 def load_host(args, need_identity=True, create_state=False):
     raw = _load_host_document(args, create_state)
     task = TaskContext(**raw.pop('task_context'))
@@ -478,16 +491,18 @@ def load_host(args, need_identity=True, create_state=False):
             or any(not isinstance(p, str) or not os.path.isabs(p) for p in roots)):
         raise Blocked('required_roots must be a list of absolute path strings')
     raw['required_roots'] = tuple(roots)
+    outside_git = None
     if 'target_identity' not in raw:
         try:
             raw['target_identity'] = git_target_identity(raw['workspace'])
-        except ValueError:
-            # A workspace outside any git work tree has no target identity: only a Codex full
-            # run may use one (the other profiles answer UNAVAILABLE before launch). A
+        except ValueError as exc:
+            # A workspace outside any git work tree has no target identity. Only Codex recipients
+            # may run there (full, or UNAVAILABLE with the advice for the other profiles); a
             # repository without a commit still blocks a run that needs the identity.
             if need_identity and transport._find_dot_git(Path(raw['workspace']).resolve()) is not None:
                 raise
             raw['target_identity'] = {}
+            outside_git = exc if need_identity else None
     if getattr(args, 'kind', None):
         raw['assignment_kind'] = args.kind
     if getattr(args, 'patch_base', None) is not None:
@@ -495,6 +510,8 @@ def load_host(args, need_identity=True, create_state=False):
     host = core.HostContext(config=load_config(host_config=args.config or str(core.DEFAULT_CONFIG),
                                                role=role, profile=profile),
                             task_context=task, **raw)
+    if outside_git is not None:
+        _require_codex_recipients(host, args, outside_git)
     label = getattr(args, 'label', None)
     if label is not None:
         state_store.check_label(label)

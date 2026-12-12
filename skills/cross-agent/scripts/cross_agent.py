@@ -20,7 +20,7 @@ import cross_agent_state as state_store
 import cross_agent_patch as patch_capture
 import cli_transport as transport
 from cross_agent_protocol import (ProtocolError, validate_binding, load_skill_context, adapter_call, prepare_stop,
-                                  adapter_stderr)
+                                  adapter_stderr, secret_values)
 from cross_agent_profiles import WRITER_PROFILES, profile_grants
 from cross_agent_request import (AgentGroup, FAMILIES, FORM_HINT, default_groups, load_config, parse_request,
                                  reject_duplicate_recipients, resolve_agents, UnavailableError)
@@ -158,10 +158,11 @@ def _defer_sigterm():
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
-def _owner_rejection(message, stage, payload):
-    """A ProtocolError for an adapter reply with accepted != true, keeping a bounded reason."""
+def _owner_rejection(message, stage, payload, request=None):
+    """A ProtocolError for an adapter reply with accepted != true, keeping a bounded reason;
+    request is what the adapter received, whose secret-named fields are masked."""
     reason = payload.get('reason') if isinstance(payload, dict) else None
-    detail = adapter_stderr(reason) if isinstance(reason, str) else None
+    detail = adapter_stderr(reason, tuple(secret_values(request))) if isinstance(reason, str) else None
     error = ProtocolError(message + (': ' + detail if detail else ''))
     error.stage, error.owner_error = stage, detail
     return error
@@ -761,12 +762,12 @@ def dispatch(request, host_context):
                         validated = adapter_call(host.integration, 'validate', json.loads(json.dumps(owner_host)),
                             {'result': dict(entry)}, timeout=host.timeout_seconds)
                         if validated.get('accepted') is not True:
-                            raise _owner_rejection('Owner adapter rejected domain result', 'validate', validated)
+                            raise _owner_rejection('Owner adapter rejected domain result', 'validate', validated, owner_host)
                         stage = 'intake'
                         intake = adapter_call(host.integration, 'intake', json.loads(json.dumps(owner_host)),
                             {'result': dict(entry)}, timeout=host.timeout_seconds)
                         if intake.get('accepted') is not True:
-                            raise _owner_rejection('Owner adapter rejected domain intake', 'intake', intake)
+                            raise _owner_rejection('Owner adapter rejected domain intake', 'intake', intake, owner_host)
                     except ProtocolError as exc:
                         # The completed answer stays in entry['output']; owner_stage tells
                         # the host that the report exists but the owner adapter refused it.

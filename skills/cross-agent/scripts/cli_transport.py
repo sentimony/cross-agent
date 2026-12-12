@@ -264,7 +264,7 @@ def _profile_policy(reviewer, repo, profile, context, resume=False):
         raise CrossReviewError(
             EXIT_INVALID_INPUT,
             "UNAVAILABLE: Codex %s needs a workspace inside a git repository (%s is not in one); "
-            "run git init in the folder or use a workspace inside a repository" % (profile, repo))
+            "run git init and make a first commit in the folder, or use a workspace inside a repository" % (profile, repo))
     if context is not None:
         if not isinstance(context, ProfileContext):
             raise CrossReviewError(EXIT_INVALID_INPUT, "invalid trusted profile context")

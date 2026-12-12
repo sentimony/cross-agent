@@ -24,20 +24,33 @@ STDERR_LIMIT = 500
 _SECRET_NAME = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH', re.I)
 
 
-def adapter_stderr(text):
+def secret_values(value, key=''):
+    """String values of secret-named fields (TOKEN, KEY, SECRET, ...) anywhere in value."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            yield from secret_values(item, str(name))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from secret_values(item, key)
+    elif isinstance(value, str) and len(value) >= 6 and _SECRET_NAME.search(key):
+        yield value
+
+
+def adapter_stderr(text, secrets=()):
     """Bounded adapter stderr for messages: control characters become spaces, values of
-    secret-looking environment variables are masked, and the text is cut to STDERR_LIMIT."""
+    secret-looking environment variables and of the given secrets (the secret-named fields
+    of the request the adapter received) are masked, and the text is cut to STDERR_LIMIT."""
     import os
     text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text or '').strip()
-    for name, value in os.environ.items():
-        if len(value) >= 6 and _SECRET_NAME.search(name):
-            text = text.replace(value, '***')
+    values = [v for n, v in os.environ.items() if len(v) >= 6 and _SECRET_NAME.search(n)]
+    for value in values + [s for s in secrets if len(s) >= 6]:
+        text = text.replace(value, '***')
     marker = '...(truncated)'
     return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT - len(marker)] + marker
 
 
-def _adapter_error(message, stage, stderr):
-    detail = adapter_stderr(stderr)
+def _adapter_error(message, stage, stderr, secrets=()):
+    detail = adapter_stderr(stderr, secrets)
     error = ProtocolError(message + (': ' + detail if detail else ''))
     error.stage, error.owner_error = stage, detail or None
     return error
@@ -153,9 +166,10 @@ def adapter_call(binding, stage, host, payload, *, timeout=30):
         stderr = process.stderr if process is not None else getattr(exc, 'stderr', None)
         if isinstance(stderr, bytes):
             stderr = stderr.decode('utf-8', 'replace')
-        raise _adapter_error('Owner adapter failed: ' + stage, stage, stderr) from exc
+        raise _adapter_error('Owner adapter failed: ' + stage, stage, stderr, tuple(secret_values(request))) from exc
     if process.returncode or not isinstance(response, dict):
-        raise _adapter_error('Owner adapter rejected: ' + stage, stage, process.stderr)
+        raise _adapter_error('Owner adapter rejected: ' + stage, stage, process.stderr,
+                             tuple(secret_values(request)))
     expected = {'schema_version': 1, 'protocol_version': 1,
                 'owner_id': binding['owner_id'], 'adapter_id': binding['adapter_id'],
                 'contract_version': binding['contract_version'], 'stage': stage}
