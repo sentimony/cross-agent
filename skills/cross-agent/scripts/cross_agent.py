@@ -593,6 +593,13 @@ def dispatch(request, host_context):
     skipped = None
     for group, agent in zip(groups, preflight):
         if not isinstance(agent, UnavailableError):
+            try:
+                # An unavailable recipient launches nothing, so it must not move the others to a new task.
+                transport._profile_policy(agent.family, host.workspace, agent.profile,
+                                          transport.ProfileContext('preflight', 'preflight', agent.role,
+                                                                   agent.profile, host.policy))
+            except transport.CrossReviewError:
+                continue
             skipped = state_store.changed_review_target(
                 replace(request, agent_groups=(group,)), host.task_context, agent, fresh)
             if skipped:
@@ -791,7 +798,12 @@ def dispatch(request, host_context):
                         if exc.owner_error:
                             entry['owner_error'] = exc.owner_error
                             try:
-                                fd = os.open(run / 'run.log', os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+                                # O_NONBLOCK keeps a FIFO planted at the path from blocking the run.
+                                fd = os.open(run / 'run.log',
+                                             os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
+                                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                                    os.close(fd)
+                                    raise OSError('run.log is not a regular file')
                                 with os.fdopen(fd, 'ab') as log:
                                     log.write(('\nowner adapter %s: %s\n'
                                                % (entry['owner_stage'], exc.owner_error)).encode('utf-8'))

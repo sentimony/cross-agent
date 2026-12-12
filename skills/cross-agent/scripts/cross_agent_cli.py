@@ -190,6 +190,12 @@ def dry_run(request, host):
             agent = resolve_agents(replace(request, agent_groups=(group,)), host.config, host.host_family)[0]
         except (ValueError, UnavailableError):
             continue
+        try:
+            transport._profile_policy(agent.family, host.workspace, agent.profile,
+                                      transport.ProfileContext('preflight', 'preflight', agent.role,
+                                                               agent.profile, host.policy))
+        except transport.CrossReviewError:
+            continue  # unavailable: it launches nothing and must not move the others to a new task
         changed = state_store.changed_review_target(replace(request, agent_groups=(group,)),
                                                     host.task_context, agent, host.target_identity)
         if changed:

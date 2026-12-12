@@ -467,14 +467,20 @@ def _find_dot_git(repo: Path) -> Optional[Path]:
 
 def has_git_work_tree(repo: Path) -> bool:
     """True when repo or a parent has a .git that is a directory with HEAD or a gitlink file whose
-    target holds HEAD; an empty .git directory or a stale gitlink is not a repository."""
+    target directory holds HEAD; an empty .git directory or a stale gitlink is not a repository."""
     dot_git = _find_dot_git(Path(repo).resolve())
     if dot_git is None:
         return False
     if dot_git.is_dir():
         return (dot_git / "HEAD").is_file()
-    parsed = _parse_dot_git(dot_git)
-    return parsed is not None and (parsed[1] / "HEAD").is_file()
+    try:
+        text = dot_git.read_text("utf-8").strip()
+    except (OSError, ValueError):
+        return False
+    if not text.startswith("gitdir:"):
+        return False
+    git_dir = (dot_git.parent / text[len("gitdir:"):].strip())
+    return (git_dir / "HEAD").is_file()  # a linked worktree keeps its own HEAD here
 
 
 def _parse_dot_git(dot_git: Path):

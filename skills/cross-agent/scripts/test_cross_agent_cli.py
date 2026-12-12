@@ -477,6 +477,33 @@ class RunTests(CliFixture):
         self.assertEqual(doc['status'], 'BLOCKED')
         self.assertIn('not a git work tree with a commit', doc['reason'])
 
+    def test_an_unavailable_recipient_does_not_start_a_new_task(self):
+        args = ('--repo', str(self.repo), '--mode', 'read-only', *self.brief(), 'codex sol low')
+        result, first = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        import shutil
+        shutil.rmtree(self.repo / '.git')  # the workspace is no repository any more
+        result, doc = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE')
+        self.assertNotIn('continuation_skipped', doc['results'][0])
+        self.assertFalse(any('started a new task' in w for w in doc['warnings']), doc['warnings'])
+
+    def test_a_linked_worktree_without_its_own_head_is_no_work_tree(self):
+        from cli_transport import has_git_work_tree
+        common = self.root / 'common'
+        common.mkdir()
+        (common / 'HEAD').write_text('ref: refs/heads/main\n')
+        linked = self.root / 'linked'
+        linked.mkdir()
+        gitdir = common / 'worktrees' / 'linked'
+        gitdir.mkdir(parents=True)
+        (gitdir / 'commondir').write_text('../..\n')
+        (linked / '.git').write_text('gitdir: ' + str(gitdir) + '\n')
+        self.assertFalse(has_git_work_tree(linked))
+        (gitdir / 'HEAD').write_text('ref: refs/heads/main\n')
+        self.assertTrue(has_git_work_tree(linked))
+
     def test_a_stale_gitlink_does_not_block_a_full_run_outside_git(self):
         scratch = self.root / 'scratch'
         scratch.mkdir()
