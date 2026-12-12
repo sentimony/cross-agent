@@ -41,6 +41,8 @@ def secret_values(value, key='', secret=False):
             yield from secret_values(item, key, secret)
     elif isinstance(value, str) and len(value) >= 4 and secret:
         yield value
+    elif secret and isinstance(value, (int, float)) and not isinstance(value, bool) and len(str(value)) >= 4:
+        yield str(value)
 
 
 def adapter_stderr(text, secrets=()):

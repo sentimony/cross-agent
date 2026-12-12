@@ -33,7 +33,8 @@
    after adoption reports unknown round usage (`adopted session: no baseline`) and keeps
    the cumulative figures as the session total and the baseline for later runs. An
    adopted Codex session keeps measured rounds, but its session total stays incomplete.
-   `adopt` has no `--dry-run`; preview it with `run --dry-run --session <id>`. Repeating
+   `adopt` has no `--dry-run`; after it, preview the continuation of the adopted session with
+   `run --dry-run --session <id>` (the registry `session_id` that `adopt` printed). Repeating
    `adopt` for a provider session the registry already owns under another agent or issue
    answers `PROVIDER_SESSION_OWNED` with the owning registry `session_id`: run
    `run --session <id>` with that ID.

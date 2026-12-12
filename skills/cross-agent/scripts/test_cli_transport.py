@@ -713,6 +713,7 @@ class FullAccessProfile(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.repo = Path(self.tmp.name).resolve()
         (self.repo / '.git').mkdir()  # Codex profiles other than full need a git workspace
+        (self.repo / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
 
     def codex(self, builder, profile, context):
         return builder('codex', self.repo, self.repo, 'gpt-6.2-sol', 'high', SESSION,

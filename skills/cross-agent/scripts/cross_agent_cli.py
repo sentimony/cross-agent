@@ -506,7 +506,7 @@ def load_host(args, need_identity=True, create_state=False, outside_git_ok=False
             # may run there (full, or UNAVAILABLE with the advice for the other profiles); a
             # repository without a commit still blocks a run that needs the identity.
             if need_identity and (not outside_git_ok
-                                  or transport._find_dot_git(Path(raw['workspace']).resolve()) is not None):
+                                  or transport.has_git_work_tree(Path(raw['workspace']))):
                 raise
             raw['target_identity'] = {}
             outside_git = exc if need_identity else None

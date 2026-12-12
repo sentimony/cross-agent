@@ -851,12 +851,15 @@ class DryRunOutsideGitTests(ControlFixture):
         self.assertIn('UNAVAILABLE', recipient['reason'])
         self.assertIn('git init', recipient['reason'])
         (self.root / '.git').mkdir()
+        self.assertFalse(self.preview('consultation', 'read-only')['available'])  # an empty .git is no repository
+        (self.root / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
         self.assertTrue(self.preview('consultation', 'read-only')['available'])
 
 
 class DryRunResumeEvidenceTests(ControlFixture):
     def test_a_resumed_session_needs_the_resume_evidence(self):
         (self.root / '.git').mkdir(exist_ok=True)
+        (self.root / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
         config = {'schema_version': 1, 'agents': {'codex': {
             'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol', 'default_effort': 'low',
             'profiles': ['no-network'], 'capabilities': {'no-network': 'supported'}}}}

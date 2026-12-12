@@ -27,6 +27,7 @@ class ProcessContract(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         (self.root / '.git').mkdir()  # Codex profiles other than full need a git workspace
+        (self.root / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         import sys

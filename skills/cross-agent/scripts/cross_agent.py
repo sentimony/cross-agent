@@ -785,9 +785,15 @@ def dispatch(request, host_context):
                         entry['owner_stage'] = exc.stage or stage
                         if exc.owner_error:
                             entry['owner_error'] = exc.owner_error
-                            fd = os.open(run / 'run.log', os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
-                            with os.fdopen(fd, 'ab') as log:
-                                log.write(('\nowner adapter %s: %s\n' % (entry['owner_stage'], exc.owner_error)).encode('utf-8'))
+                            try:
+                                fd = os.open(run / 'run.log', os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+                                with os.fdopen(fd, 'ab') as log:
+                                    log.write(('\nowner adapter %s: %s\n'
+                                               % (entry['owner_stage'], exc.owner_error)).encode('utf-8'))
+                            except OSError as log_error:
+                                # The refusal stays the reason; the log failure is reported beside it.
+                                entry.setdefault('cleanup_errors', []).append(
+                                    'owner log append failed: ' + str(log_error))
                         raise
                     entry['integration'] = {k: host.integration[k] for k in
                         ('owner_id', 'adapter_id', 'contract_version', 'protocol_version')}

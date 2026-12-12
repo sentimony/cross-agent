@@ -259,7 +259,7 @@ def _profile_policy(reviewer, repo, profile, context, resume=False):
     profile = _canonical(profile)
     if reviewer == "antigravity" and profile != "read-only":
         raise CrossReviewError(EXIT_INVALID_INPUT, "UNAVAILABLE: Antigravity has no verified writer profile")
-    if reviewer == "codex" and profile != "full" and _find_dot_git(Path(repo).resolve()) is None:
+    if reviewer == "codex" and profile != "full" and not has_git_work_tree(Path(repo)):
         # Codex refuses a workspace outside a git work tree at run time; only full skips the check.
         raise CrossReviewError(
             EXIT_INVALID_INPUT,
@@ -463,6 +463,13 @@ def _find_dot_git(repo: Path) -> Optional[Path]:
         if os.path.lexists(candidate):
             return candidate
     return None
+
+
+def has_git_work_tree(repo: Path) -> bool:
+    """True when repo or a parent has a .git that is a gitlink file or a directory with HEAD;
+    an empty .git directory is not a repository."""
+    dot_git = _find_dot_git(Path(repo).resolve())
+    return dot_git is not None and (dot_git.is_file() or (dot_git / "HEAD").is_file())
 
 
 def _parse_dot_git(dot_git: Path):
