@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.19 - 2026-12-11
+## 0.0.19 - 2026-12-12
 
 1. `cross-agent` 0.0.19: the bundled default uses `gpt-6.2-sol` for Codex and
    `gemini-4-carbon` for Antigravity. Issue skills-aiassist#329.
