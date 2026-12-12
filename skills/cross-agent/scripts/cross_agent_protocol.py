@@ -81,6 +81,7 @@ def adapter_stderr(text, secrets=()):
             merged.append([start, end])
     for start, end in reversed(merged):
         text = text[:start] + '***' + text[end:]
+    text = text.encode('utf-8', 'replace').decode('utf-8')  # a lone surrogate becomes ?
     text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text).strip()
     marker = '...(truncated)'
     return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT - len(marker)] + marker

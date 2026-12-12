@@ -15,7 +15,7 @@
 4. `INCOMPATIBLE_SESSION` names each differing field with the stored and requested value
    and how to align a profile or role difference; `PROVIDER_SESSION_OWNED` names the owning
    registry `session_id`; `sessions.md` covers continuing an adopted `no-network` session
-   and previewing `adopt` (skills-aiassist#306).
+   and previewing the continuation of an adopted session (skills-aiassist#306).
 5. A refusal by the owner adapter keeps the cause: the result adds `owner_stage` and
    `owner_error` (adapter stderr or `reason`, redacted and cut to 500 characters, also in
    `run.log`), and the reviewer's `output` stays; `BLOCKED` dry-run sessions gain `detail`

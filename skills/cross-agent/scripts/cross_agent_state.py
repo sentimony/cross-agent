@@ -485,12 +485,15 @@ OWNER_REFUSED = 'OWNER_REFUSED'
 
 
 def _turn_ended(run):
-    """True for a completed run, and for a failed one whose reviewer finished and whose report
-    the owner adapter then refused (the run is released with reason OWNER_REFUSED): the provider
-    session saw that run's target either way."""
+    """True for a completed run, and for a failed or blocked one whose reviewer turn ended: the
+    run recorded the provider session it reached (a BLOCKED answer, an owner refusal), or was
+    released with reason OWNER_REFUSED. The provider session saw that run's target either way."""
     if run.get('status') == 'completed':
         return True
-    return run.get('status') == 'failed' and run.get('reason') == OWNER_REFUSED
+    if run.get('status') not in ('failed', 'blocked'):
+        return False
+    return (run.get('reason') == OWNER_REFUSED or bool(run.get('observed_cli_session_id'))
+            or bool(run.get('cli_session_id')))
 
 
 def last_target_run(runs):

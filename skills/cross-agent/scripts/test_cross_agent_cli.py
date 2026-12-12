@@ -477,6 +477,18 @@ class RunTests(CliFixture):
         self.assertEqual(doc['status'], 'BLOCKED')
         self.assertIn('not a git work tree with a commit', doc['reason'])
 
+    def test_the_git_advice_works_after_a_refused_run(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--mode', 'read-only', *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('git init', json.dumps(doc))
+        for args in (['init'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                                'commit', '--allow-empty', '-m', 'initial']):
+            subprocess.run([GIT, '-C', str(scratch), *args], check=True, capture_output=True)
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--mode', 'read-only', *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_a_repository_without_a_commit_still_blocks_a_run(self):
         empty = self.root / 'empty'
         empty.mkdir()

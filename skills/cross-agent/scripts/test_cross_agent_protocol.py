@@ -84,6 +84,8 @@ class AdapterIOTests(unittest.TestCase):
             with self.assertRaises(ProtocolError) as caught:
                 adapter_call(binding, 'validate', {'owner_context': {'credentials': {'pin': 4821}}}, {})
             self.assertEqual(caught.exception.owner_error, 'pin *** given')
+            from cross_agent_protocol import adapter_stderr
+            self.assertEqual(adapter_stderr('lone \ud800 end'), 'lone ? end')
             binding = self._adapter(root, 'import sys\nsys.stderr.write("lines alpha\\nbravo end")\nsys.exit(1)\n')
             with self.assertRaises(ProtocolError) as caught:
                 adapter_call(binding, 'validate', {'owner_context': {'credentials': {'token': 'alpha\nbravo'}}}, {})

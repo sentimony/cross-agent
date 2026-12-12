@@ -644,6 +644,11 @@ def dispatch(request, host_context):
                 for root in host.required_roots:
                     if not Path(root).resolve().is_relative_to(workspace):
                         raise UnavailableError('read-only profile cannot read: ' + root)
+            # Check the profile's preconditions before a session exists, as run --dry-run does, so a
+            # refusal (no git work tree, missing policy) leaves nothing to resume once it is fixed.
+            transport._profile_policy(agent.family, host.workspace, agent.profile,
+                                      transport.ProfileContext('preflight', 'preflight', agent.role,
+                                                               agent.profile, host.policy))
             decision = select_session(single, host.task_context, agent, agent.role, agent.profile)
             entry.update(task_id=decision.task_id, session_id=decision.session_id,
                          role=decision.role, profile=decision.profile, selection_reason=decision.reason)

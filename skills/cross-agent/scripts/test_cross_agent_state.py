@@ -294,6 +294,23 @@ sys.exit(1)
             reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'a'})
         reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'c'})
 
+    def test_a_blocked_run_that_reached_the_provider_session_counts_as_its_target(self):
+        first = self.root / 'first'
+        second = self.root / 'second'
+        for path, tree in ((first, 'a'), (second, 'b')):
+            path.mkdir()
+            (path / 'identity.json').write_text(json.dumps({'tree': tree}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(first))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        again = self.choose()
+        blocked = reserve_session(self.ctx, again, str(second), target_identity={'tree': 'a'})
+        update_session(self.ctx, decision.session_id, blocked, observed_cli_session_id='cli-1')
+        finish_session(self.ctx, decision.session_id, blocked, 'blocked')
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, self.choose(), str(self.root / 'third'), target_identity={'tree': 'a'})
+
     def test_dead_process_recovery_preserves_artifacts(self):
         decision = self.choose()
         script = """import sys
