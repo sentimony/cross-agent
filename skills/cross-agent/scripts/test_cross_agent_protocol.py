@@ -103,6 +103,10 @@ class AdapterIOTests(unittest.TestCase):
             with self.assertRaises(ProtocolError) as caught:
                 adapter_call(binding, 'validate', {'owner_context': {'credentials': {'token': 'alpha\nbravo'}}}, {})
             self.assertEqual(caught.exception.owner_error, 'json echo *** end')
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("utf8 echo ключ\\\\nсекрет end")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'credentials': {'token': 'ключ\nсекрет'}}}, {})
+            self.assertEqual(caught.exception.owner_error, 'utf8 echo *** end')
 
     def test_valid_refusal_keeps_the_adapter_stderr_beside_the_payload(self):
         import tempfile

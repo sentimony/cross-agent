@@ -659,7 +659,9 @@ def dispatch(request, host_context):
                     adopted = registry['sessions'][decision.session_id].get('adopted') is True
                 round_no = len(runs) + 1
                 if runs:
-                    prior = Path(runs[-1]['artifact_path'])
+                    # An implicit review continuation reads the run its target check used.
+                    shaped = state_store.last_target_run(runs) if implicit_review else None
+                    prior = Path((shaped or runs[-1])['artifact_path'])
                     previous_run = prior
                     previous_file = prior / 'identity.json'
                     if previous_file.is_file():

@@ -397,6 +397,18 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
             stderr_only=dispatch(parse_request('codex [domain]'),third).results[0]
         self.assertEqual(stderr_only['owner_error'],'cause only on stderr')
 
+    def test_implicit_review_reads_the_previous_report_of_the_run_its_target_check_used(self):
+        first=replace(self.host,target_identity={'tree':'a'})
+        old=dispatch(parse_request('codex [first]'),first).results[0]
+        self.assertEqual(old['status'],'COMPLETED')
+        other=dispatch(parse_request('codex --session '+old['session_id']+' [MISMATCH second]'),
+                       replace(first,target_identity={'tree':'b'})).results[0]
+        self.assertEqual(other['status'],'FAILED')
+        third=dispatch(parse_request('codex [third]'),first).results[0]
+        self.assertEqual(third['selection_reason'],'RESUME')
+        brief=Path(third['artifacts']['brief']).read_text()
+        self.assertIn('Fresh round identity delta:\n{}',brief)
+
     def test_owner_adapter_keeps_the_parsed_selector_after_a_target_change(self):
         from unittest.mock import patch
         from copy import deepcopy
