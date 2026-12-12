@@ -481,6 +481,15 @@ def preview_session(request, task_context, agent, role, profile, preview=None):
     return decision, runs, decision.task_id is not None and decision.task_id not in known_tasks
 
 
+def last_target_run(runs):
+    """The newest run that completed, so shaped the provider session; a failed, blocked or
+    still running attempt did not, and its recorded target must not stand for the session."""
+    for run in reversed(runs):
+        if run.get('status') == 'completed':
+            return run
+    return None
+
+
 def implicit_review_continuation(request, task_context, agent):
     """True for a review (role review or profile read-only) that names no continuation: no
     --session, --task or --new, and no canonical_issue (the host chose the task)."""
@@ -505,7 +514,9 @@ def changed_review_target(request, task_context, agent, target_identity, preview
         if decision.status != 'READY' or not decision.resume or not runs:
             return None
         data, _known = preview or preview_registry(task_context)
-        last = data['sessions'][decision.session_id]['runs'][-1]
+        last = last_target_run(data['sessions'][decision.session_id]['runs'])
+        if last is None:
+            return None
         previous = json.loads((Path(last['artifact_path']) / 'identity.json').read_text('utf-8'))
     except (StateError, OSError, ValueError, KeyError, TypeError):
         return None
@@ -622,10 +633,10 @@ def reserve_session(context, decision, artifact_path, launch_cli_session_id=None
                 or decision.cli_session_id != session['cli_session_id']):
             raise StateError('INCOMPATIBLE_SESSION')
         _recover(session)
-        if target_identity is not None and decision.resume and session['runs']:
+        last = last_target_run(session['runs'])
+        if target_identity is not None and decision.resume and last is not None:
             try:
-                previous = json.loads((Path(session['runs'][-1]['artifact_path']) / 'identity.json')
-                                      .read_text('utf-8'))
+                previous = json.loads((Path(last['artifact_path']) / 'identity.json').read_text('utf-8'))
             except (OSError, ValueError, KeyError, TypeError):
                 previous = None
             if isinstance(previous, dict) and previous != target_identity:

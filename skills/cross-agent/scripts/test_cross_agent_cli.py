@@ -854,6 +854,28 @@ class DryRunOutsideGitTests(ControlFixture):
         self.assertTrue(self.preview('consultation', 'read-only')['available'])
 
 
+class DryRunResumeEvidenceTests(ControlFixture):
+    def test_a_resumed_session_needs_the_resume_evidence(self):
+        (self.root / '.git').mkdir(exist_ok=True)
+        config = {'schema_version': 1, 'agents': {'codex': {
+            'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol', 'default_effort': 'low',
+            'profiles': ['no-network'], 'capabilities': {'no-network': 'supported'}}}}
+        def preview(resume_evidence):
+            policy = cli.transport.VerifiedProfilePolicy('codex', str(self.root), 'owner attested', resume_evidence,
+                                                     ('read', 'write-workspace'), True, True)
+            host = HostContext(load_config(host_config=config, role='execution', profile='no-network'),
+                               self.ctx, 'claude', str(self.root), str(self.root / 'artifacts'), {},
+                               policy=policy)
+            def resume(entry, *args):
+                entry['session'] = {'action': 'resume'}
+            with patch.object(cli, '_preview_session', resume):
+                return cli.dry_run(Request('x', agent_groups=()), host)['recipients'][0]
+        self.assertTrue(preview('owner attested')['available'])
+        recipient = preview(['not text'])
+        self.assertFalse(recipient['available'], recipient)
+        self.assertIn('resume_evidence', recipient['reason'])
+
+
 class PublishTests(ControlFixture):
     def test_result_appears_only_complete(self):
         import cross_agent

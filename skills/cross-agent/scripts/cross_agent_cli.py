@@ -210,6 +210,12 @@ def dry_run(request, host):
         else:
             entry['available'] = True
             _preview_session(entry, request, group, host, agent, carry)
+            if entry.get('session', {}).get('action') == 'resume':
+                # A resumed run needs the policy's resume evidence too.
+                try:
+                    transport._profile_policy(agent.family, host.workspace, agent.profile, context, resume=True)
+                except transport.CrossReviewError as exc:
+                    entry.update(available=False, reason=getattr(exc, 'message', None) or str(exc))
         recipients.append(entry)
     reject_duplicate_recipients(resolved)
     warnings = []

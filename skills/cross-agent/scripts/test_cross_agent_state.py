@@ -268,6 +268,23 @@ sys.exit(1)
             reserve_session(self.ctx, again, str(self.root / 'next'), target_identity={'tree': 'b'})
         reserve_session(self.ctx, again, str(self.root / 'next'), target_identity={'tree': 'a'})
 
+    def test_a_failed_attempt_does_not_stand_for_the_session_target(self):
+        first = self.root / 'first'
+        second = self.root / 'second'
+        for path, tree in ((first, 'a'), (second, 'b')):
+            path.mkdir()
+            (path / 'identity.json').write_text(json.dumps({'tree': tree}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(first))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        again = self.choose()
+        attempt = reserve_session(self.ctx, again, str(second), target_identity={'tree': 'a'})
+        finish_session(self.ctx, decision.session_id, attempt, 'failed')
+        retry = self.choose()
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, retry, str(self.root / 'third'), target_identity={'tree': 'b'})
+
     def test_dead_process_recovery_preserves_artifacts(self):
         decision = self.choose()
         script = """import sys

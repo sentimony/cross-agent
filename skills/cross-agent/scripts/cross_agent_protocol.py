@@ -48,10 +48,12 @@ def adapter_stderr(text, secrets=()):
     secret-looking environment variables and of the given secrets (the secret-named fields
     of the request the adapter received) are masked, and the text is cut to STDERR_LIMIT."""
     import os
-    text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text or '').strip()
+    text = text or ''
     values = [v for n, v in os.environ.items() if len(v) >= 6 and _SECRET_NAME.search(n)]
+    # Mask before the control characters are replaced, so a multi-line secret still matches.
     for value in values + [s for s in secrets if len(s) >= 4]:
         text = text.replace(value, '***')
+    text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text).strip()
     marker = '...(truncated)'
     return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT - len(marker)] + marker
 

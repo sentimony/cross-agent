@@ -6,7 +6,7 @@
    and artifact roots (directories created with `mkdir -m 700`, see
    [protocol.md](protocol.md)). `--task new` separates a task; `--new`
    refreshes only its session. Explicit `--session` has exactly one recipient.
-   A review (role `review` or profile `read-only`) that would resume a session whose previous
+   A review (role `review` or profile `read-only`) that would resume a session whose last completed
    run had another `target_identity` starts a new task instead, so the reviewer does not
    inherit the old target's context. To continue the old reviewer session anyway, pass its ID
    as `--session <id>`; `--task <id>` and `--new` also count as an explicit choice and skip the

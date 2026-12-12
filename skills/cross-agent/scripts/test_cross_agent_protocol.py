@@ -81,6 +81,25 @@ class AdapterIOTests(unittest.TestCase):
             with self.assertRaises(ProtocolError) as caught:
                 adapter_call(binding, 'validate', {'owner_context': {'credentials': {'pin': '4821'}}}, {})
             self.assertEqual(caught.exception.owner_error, 'pin *** given')
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("lines alpha\\nbravo end")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'credentials': {'token': 'alpha\nbravo'}}}, {})
+            self.assertEqual(caught.exception.owner_error, 'lines *** end')
+
+    def test_valid_refusal_keeps_the_adapter_stderr_beside_the_payload(self):
+        import tempfile
+        from pathlib import Path
+        from cross_agent_protocol import adapter_call
+        body = ('import json, sys\n'
+                'request = json.load(sys.stdin)\n'
+                'sys.stderr.write("cause on stderr")\n'
+                'keys = ("schema_version", "protocol_version", "owner_id", "adapter_id", "contract_version", "stage")\n'
+                'print(json.dumps(dict({k: request[k] for k in keys}, payload={"accepted": False})))\n')
+        with tempfile.TemporaryDirectory() as temporary:
+            binding = self._adapter(Path(temporary), body)
+            payload = adapter_call(binding, 'validate', {}, {})
+        self.assertEqual(dict(payload), {'accepted': False})
+        self.assertEqual(payload.stderr, 'cause on stderr')
 
     def test_nested_direct_adapter_call_cannot_spawn(self):
         from unittest.mock import patch
