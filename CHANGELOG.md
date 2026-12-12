@@ -8,8 +8,9 @@
    refused, reports wrong-typed host policy evidence as `invalid_fields`, names the fields
    behind `INCOMPATIBLE_SESSION` and the owner of `PROVIDER_SESSION_OWNED`, and keeps the
    owner adapter's refusal reason in the result. Issues skills-aiassist#329, #305, #306, #313.
-   A review of a changed target starts a new task unless `--session` continues the old one
-   or the host JSON names a `canonical_issue` (#196); a Codex `full` run may use a workspace outside git and `SKILL.md` names the
+   A review of a changed target that would continue a session of the earlier target starts a
+   new task unless `--session` continues the old one or the host JSON names a `canonical_issue`
+   (#196); a Codex `full` run may use a workspace outside git and `SKILL.md` names the
    execution host file (#350).
 3. The three platform manifests carry `0.0.19`.
 

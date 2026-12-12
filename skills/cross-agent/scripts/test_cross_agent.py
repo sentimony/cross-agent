@@ -43,6 +43,8 @@ sid=args[-2] if 'resume' in args else str(uuid.uuid4())
 print(json.dumps({'type':'thread.started','thread_id':sid}),flush=True)
 print(json.dumps({'type':'session_meta','payload':{'model':args[args.index('-m')+1],'reasoning_effort':args[args.index('-m')+3].split('"')[1]}}),flush=True)
 value={'schema_version':1,'status':'COMPLETED','output':'done'}
+if 'REPORT_' in brief:
+ value['output']=brief[brief.index('REPORT_'):].split()[0].strip('[]')
 if 'HANDOFF' in brief and 'Host answer' not in brief:
  value.update(status='CONSULTATION_REQUIRED',handoff={'question':'Which?','options':['A','B'],'evidence':[],'consultants':['claude-code']})
 if 'MISMATCH' in brief:
@@ -399,15 +401,18 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
 
     def test_implicit_review_reads_the_previous_report_of_the_run_its_target_check_used(self):
         first=replace(self.host,target_identity={'tree':'a'})
-        old=dispatch(parse_request('codex [first]'),first).results[0]
+        old=dispatch(parse_request('codex [first REPORT_A]'),first).results[0]
         self.assertEqual(old['status'],'COMPLETED')
-        other=dispatch(parse_request('codex --session '+old['session_id']+' [MISMATCH second]'),
+        other=dispatch(parse_request('codex --session '+old['session_id']+' [MISMATCH second REPORT_B]'),
                        replace(first,target_identity={'tree':'b'})).results[0]
         self.assertEqual(other['status'],'FAILED')
         third=dispatch(parse_request('codex [third]'),first).results[0]
         self.assertEqual(third['selection_reason'],'RESUME')
         brief=Path(third['artifacts']['brief']).read_text()
         self.assertIn('Fresh round identity delta:\n{}',brief)
+        previous=brief[brief.index('Previous output'):]
+        self.assertIn('REPORT_A',previous)
+        self.assertNotIn('REPORT_B',previous)
 
     def test_owner_adapter_keeps_the_parsed_selector_after_a_target_change(self):
         from unittest.mock import patch

@@ -661,8 +661,10 @@ def dispatch(request, host_context):
                 if runs:
                     # An implicit review continuation reads the run its target check used.
                     shaped = state_store.last_target_run(runs) if implicit_review else None
+                    # Usage accounting keeps the newest attempt; the report and the target delta
+                    # come from the run the target check used.
+                    previous_run = Path(runs[-1]['artifact_path'])
                     prior = Path((shaped or runs[-1])['artifact_path'])
-                    previous_run = prior
                     previous_file = prior / 'identity.json'
                     if previous_file.is_file():
                         previous = json.loads(previous_file.read_text('utf-8'))
