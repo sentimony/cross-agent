@@ -77,6 +77,10 @@ class AdapterIOTests(unittest.TestCase):
             with self.assertRaises(ProtocolError) as caught:
                 adapter_call(binding, 'validate', {'owner_context': {'credentials': {'value': 'ctx-private-value'}}}, {})
             self.assertEqual(caught.exception.owner_error, 'nested *** here')
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("pin 4821 given")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'credentials': {'pin': '4821'}}}, {})
+            self.assertEqual(caught.exception.owner_error, 'pin *** given')
 
     def test_nested_direct_adapter_call_cannot_spawn(self):
         from unittest.mock import patch

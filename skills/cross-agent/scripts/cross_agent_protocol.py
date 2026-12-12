@@ -30,7 +30,7 @@ _SECRET_NAME = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH', r
 
 
 def secret_values(value, key='', secret=False):
-    """String values of at least 6 characters under a secret-named field (TOKEN, KEY, SECRET,
+    """String values of at least 4 characters under a secret-named field (TOKEN, KEY, SECRET,
     ...) or any of its descendants, anywhere in value."""
     secret = secret or bool(_SECRET_NAME.search(key))
     if isinstance(value, dict):
@@ -39,7 +39,7 @@ def secret_values(value, key='', secret=False):
     elif isinstance(value, (list, tuple)):
         for item in value:
             yield from secret_values(item, key, secret)
-    elif isinstance(value, str) and len(value) >= 6 and secret:
+    elif isinstance(value, str) and len(value) >= 4 and secret:
         yield value
 
 
@@ -50,7 +50,7 @@ def adapter_stderr(text, secrets=()):
     import os
     text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text or '').strip()
     values = [v for n, v in os.environ.items() if len(v) >= 6 and _SECRET_NAME.search(n)]
-    for value in values + [s for s in secrets if len(s) >= 6]:
+    for value in values + [s for s in secrets if len(s) >= 4]:
         text = text.replace(value, '***')
     marker = '...(truncated)'
     return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT - len(marker)] + marker

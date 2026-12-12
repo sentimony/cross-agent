@@ -632,6 +632,8 @@ def dispatch(request, host_context):
                 single = replace(single, task_selector=result.task_id)
             if isinstance(agent, UnavailableError):
                 raise agent
+            implicit_review = state_store.implicit_review_continuation(
+                replace(request, agent_groups=(group,)), host.task_context, agent)
             if host.patch_base is not None:
                 patch_lock = patch_capture.reserve(host.workspace, host.patch_base)
             if agent.family == 'claude-code' and agent.profile == 'read-only':
@@ -687,7 +689,8 @@ def dispatch(request, host_context):
             launch_id = cli_id if not resume and agent.family == 'claude-code' else None
             with _defer_sigterm():
                 run_id = reserve_session(host.task_context, decision, str(run), launch_id, host.label,
-                                         host.brief_metrics)
+                                         host.brief_metrics,
+                                         result.target_identity if implicit_review else None)
             entry['run_id'] = run_id
             context = transport.ProfileContext(decision.task_id, host.task_context.conversation_id,
                                                decision.role, decision.profile, host.policy)

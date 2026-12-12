@@ -254,6 +254,20 @@ sys.exit(1)
         self.assertEqual(state['sessions'][decision.session_id]['runs'][0]['artifact_path'], '/private/artifact')
         self.assertEqual(self.choose().cli_session_id, 'cli-1')
 
+    def test_reservation_refuses_a_session_whose_last_run_has_another_target(self):
+        artifact = self.root / 'artifact'
+        artifact.mkdir()
+        (artifact / 'identity.json').write_text(json.dumps({'tree': 'a'}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(artifact))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        again = self.choose()
+        self.assertTrue(again.resume)
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED.*--session ' + decision.session_id):
+            reserve_session(self.ctx, again, str(self.root / 'next'), target_identity={'tree': 'b'})
+        reserve_session(self.ctx, again, str(self.root / 'next'), target_identity={'tree': 'a'})
+
     def test_dead_process_recovery_preserves_artifacts(self):
         decision = self.choose()
         script = """import sys

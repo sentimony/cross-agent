@@ -481,6 +481,14 @@ def preview_session(request, task_context, agent, role, profile, preview=None):
     return decision, runs, decision.task_id is not None and decision.task_id not in known_tasks
 
 
+def implicit_review_continuation(request, task_context, agent):
+    """True for a review (role review or profile read-only) that names no continuation: no
+    --session, --task or --new, and no canonical_issue (the host chose the task)."""
+    return not (request.session_selector or request.task_selector or request.new_session
+                or task_context.canonical_issue
+                or (agent.role != 'review' and canonical_profile(agent.profile) != 'read-only'))
+
+
 def changed_review_target(request, task_context, agent, target_identity, preview=None):
     """For a review (role review or profile read-only) that would resume a session without an
     explicit --session, --task or --new (a host that names a canonical_issue has chosen the task, so the
@@ -489,9 +497,7 @@ def changed_review_target(request, task_context, agent, target_identity, preview
     names its continuation, would not resume, or the target is unchanged or not recorded;
     else a dict with task_id, session_id, earlier_runs and previous_target_identity. Reads a
     lock-free snapshot and writes nothing."""
-    if (request.session_selector or request.task_selector or request.new_session
-            or task_context.canonical_issue
-            or (agent.role != 'review' and canonical_profile(agent.profile) != 'read-only')):
+    if not implicit_review_continuation(request, task_context, agent):
         return None
     try:
         decision, runs, _ = preview_session(request, task_context, agent, agent.role,
@@ -579,12 +585,16 @@ def check_label(label):
 
 
 def reserve_session(context, decision, artifact_path, launch_cli_session_id=None, label=None,
-                    brief_metrics=None):
+                    brief_metrics=None, target_identity=None):
     """Return host run UUID; atomically reject another live owner.
 
     launch_cli_session_id is the provider session ID the launcher assigns to a fresh
     run (Claude Code --session-id). It only locates the run's transcript while it is
     running; it is not a verified or resumable binding and owns nothing.
+
+    target_identity is given for a review that continues a session on its own: when another
+    run of that session finished with a different target after the selection, the
+    reservation is refused (TARGET_CHANGED) so the review does not inherit that context.
     """
     if decision.status != 'READY':
         raise StateError(decision.reason)
@@ -612,6 +622,16 @@ def reserve_session(context, decision, artifact_path, launch_cli_session_id=None
                 or decision.cli_session_id != session['cli_session_id']):
             raise StateError('INCOMPATIBLE_SESSION')
         _recover(session)
+        if target_identity is not None and decision.resume and session['runs']:
+            try:
+                previous = json.loads((Path(session['runs'][-1]['artifact_path']) / 'identity.json')
+                                      .read_text('utf-8'))
+            except (OSError, ValueError, KeyError, TypeError):
+                previous = None
+            if isinstance(previous, dict) and previous != target_identity:
+                raise StateError('TARGET_CHANGED: another run of session %s finished with a different target '
+                                 'after the selection; run again, or pass --session %s to continue it'
+                                 % (decision.session_id, decision.session_id))
         run_id = str(uuid.uuid4())
         run = dict(run_id=run_id, pid=os.getpid(), status='running',
                    artifact_path=artifact_path, started_at=time.time())
