@@ -8,7 +8,7 @@ import unittest
 from dataclasses import replace
 from cross_agent_request import Request, AgentChoice
 from cross_agent_state import (TaskContext, StateError, select_session, reserve_session,
-                               update_session, finish_session)
+                               update_session, finish_session, observe_provider_sessions)
 
 
 class SnapshotReadTests(unittest.TestCase):
@@ -308,6 +308,22 @@ sys.exit(1)
         blocked = reserve_session(self.ctx, again, str(second), target_identity={'tree': 'a'})
         update_session(self.ctx, decision.session_id, blocked, observed_cli_session_id='cli-1')
         finish_session(self.ctx, decision.session_id, blocked, 'blocked')
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, self.choose(), str(self.root / 'third'), target_identity={'tree': 'a'})
+
+    def test_a_failed_run_with_observed_provider_ids_counts_as_its_target(self):
+        first = self.root / 'first'
+        second = self.root / 'second'
+        for path, tree in ((first, 'a'), (second, 'b')):
+            path.mkdir()
+            (path / 'identity.json').write_text(json.dumps({'tree': tree}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(first))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        attempt = reserve_session(self.ctx, self.choose(), str(second), target_identity={'tree': 'a'})
+        observe_provider_sessions(self.ctx, decision.session_id, attempt, ['cli-1'])
+        finish_session(self.ctx, decision.session_id, attempt, 'failed')
         with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
             reserve_session(self.ctx, self.choose(), str(self.root / 'third'), target_identity={'tree': 'a'})
 

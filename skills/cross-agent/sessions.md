@@ -6,8 +6,8 @@
    and artifact roots (directories created with `mkdir -m 700`, see
    [protocol.md](protocol.md)). `--task new` separates a task; `--new`
    refreshes only its session. Explicit `--session` has exactly one recipient.
-   A review (role `review` or profile `read-only`) that would resume a session whose last completed
-   run had another `target_identity` starts a new task instead, so the reviewer does not
+   A review (role `review` or profile `read-only`) that would resume a session whose last run with an ended
+   reviewer turn had another `target_identity` starts a new task instead, so the reviewer does not
    inherit the old target's context. To continue the old reviewer session anyway, pass its ID
    as `--session <id>`; `--task <id>` and `--new` also count as an explicit choice and skip the
    rule. The result then has `continuation_skipped` (`task_id`, `session_id`, `earlier_runs` of
@@ -15,7 +15,8 @@
    `canonical_issue` has chosen its task, so the rule leaves that task alone and the run resumes
    as before. A run that another run of the session overtakes with a different target between the
    check and the reservation is refused with `TARGET_CHANGED`: run it again. A run counts when its
-   reviewer turn ended: completed, or failed because the owner adapter refused the report.
+   reviewer turn ended: it completed, or it failed or was blocked after the provider session
+   answered (a `BLOCKED` answer, an owner adapter refusal, a recorded provider session ID).
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID, and `--status` lists

@@ -404,8 +404,9 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         first=replace(self.host,target_identity={'tree':'a'})
         old=dispatch(parse_request('codex [first REPORT_A]'),first).results[0]
         self.assertEqual(old['status'],'COMPLETED')
-        other=dispatch(parse_request('codex --session '+old['session_id']+' [MISMATCH second REPORT_B]'),
-                       replace(first,target_identity={'tree':'b'})).results[0]
+        # B never reached the provider (timeout before a thread started), so it does not stand for the session.
+        other=dispatch(parse_request('codex --session '+old['session_id']+' [SLEEP second REPORT_B]'),
+                       replace(first,target_identity={'tree':'b'},timeout_seconds=.5)).results[0]
         self.assertEqual(other['status'],'FAILED')
         third=dispatch(parse_request('codex [third]'),first).results[0]
         self.assertEqual(third['selection_reason'],'RESUME')

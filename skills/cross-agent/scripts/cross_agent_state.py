@@ -493,7 +493,7 @@ def _turn_ended(run):
     if run.get('status') not in ('failed', 'blocked'):
         return False
     return (run.get('reason') == OWNER_REFUSED or bool(run.get('observed_cli_session_id'))
-            or bool(run.get('cli_session_id')))
+            or bool(run.get('observed_cli_session_ids')) or bool(run.get('cli_session_id')))
 
 
 def last_target_run(runs):

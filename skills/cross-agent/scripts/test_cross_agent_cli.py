@@ -477,6 +477,13 @@ class RunTests(CliFixture):
         self.assertEqual(doc['status'], 'BLOCKED')
         self.assertIn('not a git work tree with a commit', doc['reason'])
 
+    def test_a_stale_gitlink_does_not_block_a_full_run_outside_git(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        (scratch / '.git').write_text('gitdir: ' + str(self.root / 'gone') + '\n')
+        result, doc = self.run_cli('run', '--repo', str(scratch), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_the_git_advice_works_after_a_refused_run(self):
         scratch = self.root / 'scratch'
         scratch.mkdir()
