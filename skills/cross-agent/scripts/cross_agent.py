@@ -158,6 +158,22 @@ def _defer_sigterm():
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
+def preflight_profile(agent, host):
+    """Refuse a recipient whose profile cannot run here, before any session exists: the profile
+    policy (git work tree, host policy) and, for a Claude Code read-only run, declared roots
+    outside the workspace. Raises CrossReviewError or UnavailableError."""
+    transport._profile_policy(agent.family, host.workspace, agent.profile,
+                              transport.ProfileContext('preflight', 'preflight', agent.role,
+                                                       agent.profile, host.policy))
+    if agent.family == 'claude-code' and agent.profile == 'read-only':
+        # Conservative rule: refuse a declared root outside the workspace; the CLI's own read
+        # boundary is not verified.
+        workspace = Path(host.workspace).resolve()
+        for root in host.required_roots:
+            if not Path(root).resolve().is_relative_to(workspace):
+                raise UnavailableError('read-only profile cannot read: ' + root)
+
+
 def _owner_rejection(message, stage, payload, request=None):
     """A ProtocolError for an adapter reply with accepted != true, keeping a bounded reason;
     request is what the adapter received, whose secret-named fields are masked."""
@@ -595,10 +611,8 @@ def dispatch(request, host_context):
         if not isinstance(agent, UnavailableError):
             try:
                 # An unavailable recipient launches nothing, so it must not move the others to a new task.
-                transport._profile_policy(agent.family, host.workspace, agent.profile,
-                                          transport.ProfileContext('preflight', 'preflight', agent.role,
-                                                                   agent.profile, host.policy))
-            except transport.CrossReviewError:
+                preflight_profile(agent, host)
+            except (transport.CrossReviewError, UnavailableError):
                 continue
             skipped = state_store.changed_review_target(
                 replace(request, agent_groups=(group,)), host.task_context, agent, fresh)
@@ -644,18 +658,10 @@ def dispatch(request, host_context):
                 replace(request, agent_groups=(group,)), host.task_context, agent)
             if host.patch_base is not None:
                 patch_lock = patch_capture.reserve(host.workspace, host.patch_base)
-            if agent.family == 'claude-code' and agent.profile == 'read-only':
-                # Conservative rule: refuse a declared root outside the workspace; the
-                # CLI's own read boundary is not verified.
-                workspace = Path(host.workspace).resolve()
-                for root in host.required_roots:
-                    if not Path(root).resolve().is_relative_to(workspace):
-                        raise UnavailableError('read-only profile cannot read: ' + root)
             # Check the profile's preconditions before a session exists, as run --dry-run does, so a
-            # refusal (no git work tree, missing policy) leaves nothing to resume once it is fixed.
-            transport._profile_policy(agent.family, host.workspace, agent.profile,
-                                      transport.ProfileContext('preflight', 'preflight', agent.role,
-                                                               agent.profile, host.policy))
+            # refusal (no git work tree, missing policy, a root outside the workspace) leaves
+            # nothing to resume once it is fixed.
+            preflight_profile(agent, host)
             decision = select_session(single, host.task_context, agent, agent.role, agent.profile)
             entry.update(task_id=decision.task_id, session_id=decision.session_id,
                          role=decision.role, profile=decision.profile, selection_reason=decision.reason)

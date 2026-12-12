@@ -489,6 +489,24 @@ class RunTests(CliFixture):
         self.assertNotIn('continuation_skipped', doc['results'][0])
         self.assertFalse(any('started a new task' in w for w in doc['warnings']), doc['warnings'])
 
+    def test_a_fifo_as_dot_git_does_not_stall_the_work_tree_check(self):
+        from cli_transport import has_git_work_tree
+        fifo = self.root / 'fifo-repo'
+        fifo.mkdir()
+        os.mkfifo(fifo / '.git')
+        self.assertFalse(has_git_work_tree(fifo))
+
+    def test_a_declared_root_outside_the_workspace_makes_claude_unavailable_in_dry_run(self):
+        host = HostContext(load_config(host_config={'schema_version': 1, 'agents': {'claude-code': {
+            'models': {'claude-opus-5-5': ['low']}, 'default_model': 'claude-opus-5-5', 'default_effort': 'low',
+            'profiles': ['read-only'], 'capabilities': {'read-only': 'supported'}}}},
+            role='consultation', profile='read-only'),
+            TaskContext(str(self.root / 'registry'), 'repo', 'c'), 'codex', str(self.repo),
+            str(self.root / 'artifacts'), {}, required_roots=('/somewhere/else',))
+        recipient = cli.dry_run(Request('x', agent_groups=()), host)['recipients'][0]
+        self.assertFalse(recipient['available'], recipient)
+        self.assertIn('cannot read', recipient['reason'])
+
     def test_a_linked_worktree_without_its_own_head_is_no_work_tree(self):
         from cli_transport import has_git_work_tree
         common = self.root / 'common'

@@ -12,6 +12,11 @@ HOST_FIELDS = frozenset(('schema_version', 'protocol_version', 'task_id', 'sessi
     'owner_context', 'task_selection'))
 
 
+def _secret_name(name):
+    """True for a secret-looking field or variable name; camelCase is split first (dbPass)."""
+    return bool(_SECRET_PATTERN.search(re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', str(name))))
+
+
 class AdapterPayload(dict):
     """The payload of a valid adapter response, with the adapter's stderr kept beside it."""
     stderr = ''
@@ -27,14 +32,14 @@ class ProtocolError(ValueError):
 
 STDERR_LIMIT = 500
 # Short names (db_pass, PWD, PIN) count only as whole words, so passed or spinner do not.
-_SECRET_NAME = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER'
+_SECRET_PATTERN = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER'
                           r'|(?<![A-Za-z])(?:PASS|PWD|PIN)(?![A-Za-z])', re.I)
 
 
 def secret_values(value, key='', secret=False):
     """String values of at least 4 characters under a secret-named field (TOKEN, KEY, SECRET,
     ...) or any of its descendants, anywhere in value."""
-    secret = secret or bool(_SECRET_NAME.search(key))
+    secret = secret or _secret_name(key)
     if isinstance(value, dict):
         for name, item in value.items():
             yield from secret_values(item, str(name), secret)
@@ -53,7 +58,7 @@ def adapter_stderr(text, secrets=()):
     of the request the adapter received) are masked, and the text is cut to STDERR_LIMIT."""
     import os
     text = text or ''
-    values = [v for n, v in os.environ.items() if len(v) >= 6 and _SECRET_NAME.search(n)]
+    values = [v for n, v in os.environ.items() if len(v) >= 6 and _secret_name(n)]
     values += [s for s in secrets if len(s) >= 4]
     # The child's text mode turned CRLF and CR into LF, so a multi-line secret is also matched in
     # that form. Mask before the control characters are replaced.

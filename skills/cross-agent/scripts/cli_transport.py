@@ -474,7 +474,14 @@ def has_git_work_tree(repo: Path) -> bool:
     if dot_git.is_dir():
         return (dot_git / "HEAD").is_file()
     try:
-        text = dot_git.read_text("utf-8").strip()
+        # Read a regular file without blocking: a FIFO planted as .git must not stall the check.
+        fd = os.open(dot_git, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return False
+            text = os.read(fd, 4096).decode("utf-8").strip()
+        finally:
+            os.close(fd)
     except (OSError, ValueError):
         return False
     if not text.startswith("gitdir:"):

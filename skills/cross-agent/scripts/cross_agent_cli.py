@@ -191,10 +191,8 @@ def dry_run(request, host):
         except (ValueError, UnavailableError):
             continue
         try:
-            transport._profile_policy(agent.family, host.workspace, agent.profile,
-                                      transport.ProfileContext('preflight', 'preflight', agent.role,
-                                                               agent.profile, host.policy))
-        except transport.CrossReviewError:
+            core.preflight_profile(agent, host)
+        except (transport.CrossReviewError, UnavailableError):
             continue  # unavailable: it launches nothing and must not move the others to a new task
         changed = state_store.changed_review_target(replace(request, agent_groups=(group,)),
                                                     host.task_context, agent, host.target_identity)
@@ -210,7 +208,7 @@ def dry_run(request, host):
                          granted=profile_grants(agent.family, agent.profile))
             # The same non-mutating policy check that a real launch runs before any process.
             context = transport.ProfileContext('dry-run', 'dry-run', agent.role, agent.profile, host.policy)
-            transport._profile_policy(agent.family, host.workspace, agent.profile, context)
+            core.preflight_profile(agent, host)
         except (ValueError, transport.CrossReviewError) as exc:
             entry.update(available=False, reason=getattr(exc, 'message', None) or str(exc))
         else:
