@@ -47,8 +47,9 @@ The host owns permissions, task classification, installed sources and session id
    the host profile, never widens it; a `consultation` or `review` host stays `read-only`.
    An execution run from a project whose `host.json` has role `consultation` or `review`
    (the default) takes a separate host file with `"role": "execution"` and the same
-   `registry_path` and `artifact_root`, passed as `--host-context` (`init-host --role
-   execution` writes one); without it `--mode full` answers `BLOCKED`. Do not overwrite the
+   `registry_path` and `artifact_root`, passed as `--host-context` (copy the default `host.json`
+   to another file and set its `role` to `execution`; `init-host --role execution` writes the default only
+   where none exists); without it `--mode full` answers `BLOCKED`. Do not overwrite the
    default `host.json` with `init-host --force`. A Codex `full` run may use a `workspace`
    that is not a git repository; the other Codex profiles need one, and without it the
    launcher and `run --dry-run` answer `UNAVAILABLE` (run `git init` and make a first commit in the folder, or use a

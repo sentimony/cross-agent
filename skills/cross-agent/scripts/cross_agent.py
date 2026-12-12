@@ -162,7 +162,10 @@ def _owner_rejection(message, stage, payload, request=None):
     """A ProtocolError for an adapter reply with accepted != true, keeping a bounded reason;
     request is what the adapter received, whose secret-named fields are masked."""
     reason = payload.get('reason') if isinstance(payload, dict) else None
+    if not isinstance(reason, str) or not reason.strip():
+        reason = getattr(payload, 'stderr', None)
     detail = adapter_stderr(reason, tuple(secret_values(request))) if isinstance(reason, str) else None
+    detail = detail or None
     error = ProtocolError(message + (': ' + detail if detail else ''))
     error.stage, error.owner_error = stage, detail
     return error

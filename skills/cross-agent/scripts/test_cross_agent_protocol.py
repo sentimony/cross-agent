@@ -73,6 +73,10 @@ class AdapterIOTests(unittest.TestCase):
                 adapter_call(binding, 'validate', {'owner_context': {'service_token': 'ctx-hunter3-value'}}, {})
             self.assertNotIn('ctx-hunter3-value', str(caught.exception))
             self.assertEqual(caught.exception.owner_error, 'context carried ***')
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("nested ctx-private-value here")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'credentials': {'value': 'ctx-private-value'}}}, {})
+            self.assertEqual(caught.exception.owner_error, 'nested *** here')
 
     def test_nested_direct_adapter_call_cannot_spawn(self):
         from unittest.mock import patch

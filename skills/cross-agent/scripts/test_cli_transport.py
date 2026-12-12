@@ -100,6 +100,11 @@ class ClaudeOrchestratorProfile(unittest.TestCase):
         self.assertIn('missing_fields: ["fresh_evidence"]', message)
         self.assertIn('invalid_fields: ["resume_evidence: expected non-empty string, got list"]', message)
         self.build(with_evidence('owner attested', ['unused on a fresh run']))
+        with self.assertRaises(transport.CrossReviewError) as caught:
+            self.build(with_evidence(None, 'owner attested'))
+        self.assertIn('invalid_fields: ["fresh_evidence: expected non-empty string, got NoneType"]',
+                      caught.exception.message)
+        self.assertNotIn('missing_fields', caught.exception.message)
 
     def test_claude_execution_needs_explicit_orchestrate_action(self):
         for pol in (policy(self.repo, actions=('read', 'write-workspace')),

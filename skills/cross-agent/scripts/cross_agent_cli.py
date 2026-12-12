@@ -476,7 +476,7 @@ def _require_codex_recipients(host, args, error):
             raise error
 
 
-def load_host(args, need_identity=True, create_state=False):
+def load_host(args, need_identity=True, create_state=False, outside_git_ok=False):
     raw = _load_host_document(args, create_state)
     task = TaskContext(**raw.pop('task_context'))
     role, profile = effective_role_profile(raw.pop('role'), raw.pop('profile', None), args.mode)
@@ -499,7 +499,8 @@ def load_host(args, need_identity=True, create_state=False):
             # A workspace outside any git work tree has no target identity. Only Codex recipients
             # may run there (full, or UNAVAILABLE with the advice for the other profiles); a
             # repository without a commit still blocks a run that needs the identity.
-            if need_identity and transport._find_dot_git(Path(raw['workspace']).resolve()) is not None:
+            if need_identity and (not outside_git_ok
+                                  or transport._find_dot_git(Path(raw['workspace']).resolve()) is not None):
                 raise
             raw['target_identity'] = {}
             outside_git = exc if need_identity else None
@@ -520,6 +521,16 @@ def load_host(args, need_identity=True, create_state=False):
 
 
 def _request(args, require=True):
+    # Parse once: --assignment-file - reads stdin, which a second parse would find empty.
+    cached = getattr(args, '_parsed_request', None)
+    if cached is not None:
+        return cached
+    request = _parse_args_request(args)
+    args._parsed_request = request
+    return request
+
+
+def _parse_args_request(args):
     assignment = None
     if args.assignment_file is not None:
         assignment = core.read_assignment_file(args.assignment_file)
@@ -542,7 +553,7 @@ def _run(args):
     if args.status:
         _emit(core.status(load_host(args, need_identity=False)), ensure_ascii=False, indent=1)
         return 0
-    host = load_host(args, create_state=not args.dry_run)
+    host = load_host(args, create_state=not args.dry_run, outside_git_ok=not args.adopt_cli_session)
     request = _request(args)
     if args.adopt_cli_session:
         session_id = core.adopt(host, request, args.adopt_cli_session)

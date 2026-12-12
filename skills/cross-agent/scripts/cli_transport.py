@@ -304,7 +304,7 @@ def _profile_policy(reviewer, repo, profile, context, resume=False):
                 value = getattr(policy, name)
                 if not needed:
                     continue
-                if value is None or (isinstance(value, str) and not value.strip()):
+                if isinstance(value, str) and not value.strip():
                     missing.append(name)
                 elif not isinstance(value, str):
                     invalid.append("%s: expected non-empty string, got %s" % (name, type(value).__name__))

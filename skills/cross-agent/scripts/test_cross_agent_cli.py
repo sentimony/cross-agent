@@ -452,6 +452,22 @@ class RunTests(CliFixture):
             self.assertIn('UNAVAILABLE', text)
             self.assertIn('git init', text)
 
+    def test_run_outside_git_reads_the_assignment_from_stdin_once(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        for flags in (('--dry-run',), ()):
+            result, doc = self.run_cli('run', '--repo', str(scratch), *flags, '--assignment-file', '-',
+                                       'codex sol low', input='question from stdin')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_adopt_outside_git_stays_blocked(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--adopt-cli-session',
+                                   '00000000-0000-4000-8000-000000000001', 'codex sol low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('not a git work tree with a commit', doc['reason'])
+
     def test_run_outside_git_stays_blocked_for_a_recipient_that_is_not_codex(self):
         scratch = self.root / 'scratch'
         scratch.mkdir()

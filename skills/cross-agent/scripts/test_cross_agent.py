@@ -385,6 +385,15 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual((rejected['status'],rejected['owner_stage']),('FAILED','validate'))
         self.assertEqual(rejected['owner_error'],'summary and findings disagree')
         self.assertIn('summary and findings disagree',rejected['reason'])
+        from cross_agent_protocol import AdapterPayload
+        quiet=AdapterPayload({'accepted':False});quiet.stderr='cause only on stderr'
+        def silent(binding,stage,host,payload,**kwargs):
+            return {'accepted':True,'context':'rules'} if stage=='prepare' else quiet
+        third=replace(self.host,task_context=replace(self.host.task_context,registry_path=str(self.root/'third')),
+                      integration=binding)
+        with patch('cross_agent.adapter_call',side_effect=silent):
+            stderr_only=dispatch(parse_request('codex [domain]'),third).results[0]
+        self.assertEqual(stderr_only['owner_error'],'cause only on stderr')
 
     def test_reviewer_failure_has_no_owner_stage(self):
         from unittest.mock import patch

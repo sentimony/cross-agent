@@ -13,7 +13,8 @@
    rule. The result then has `continuation_skipped` (`task_id`, `session_id`, `earlier_runs` of
    the skipped session) and a `warnings` line naming the `--session` form. A host that names a
    `canonical_issue` has chosen its task, so the rule leaves that task alone and the run resumes
-   as before.
+   as before. The check reads the registry without a lock before the session is reserved:
+   runs of different targets started at the same moment in one task are outside the rule.
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID, and `--status` lists

@@ -12,6 +12,11 @@ HOST_FIELDS = frozenset(('schema_version', 'protocol_version', 'task_id', 'sessi
     'owner_context', 'task_selection'))
 
 
+class AdapterPayload(dict):
+    """The payload of a valid adapter response, with the adapter's stderr kept beside it."""
+    stderr = ''
+
+
 class ProtocolError(ValueError):
     """Unavailable/incompatible trusted protocol input, before model dispatch.
 
@@ -24,15 +29,17 @@ STDERR_LIMIT = 500
 _SECRET_NAME = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH', re.I)
 
 
-def secret_values(value, key=''):
-    """String values of secret-named fields (TOKEN, KEY, SECRET, ...) anywhere in value."""
+def secret_values(value, key='', secret=False):
+    """String values of at least 6 characters under a secret-named field (TOKEN, KEY, SECRET,
+    ...) or any of its descendants, anywhere in value."""
+    secret = secret or bool(_SECRET_NAME.search(key))
     if isinstance(value, dict):
         for name, item in value.items():
-            yield from secret_values(item, str(name))
+            yield from secret_values(item, str(name), secret)
     elif isinstance(value, (list, tuple)):
         for item in value:
-            yield from secret_values(item, key)
-    elif isinstance(value, str) and len(value) >= 6 and _SECRET_NAME.search(key):
+            yield from secret_values(item, key, secret)
+    elif isinstance(value, str) and len(value) >= 6 and secret:
         yield value
 
 
@@ -177,4 +184,6 @@ def adapter_call(binding, stage, host, payload, *, timeout=30):
             or any(type(response.get(k)) is not type(v) or response[k] != v
                    for k, v in expected.items()) or not isinstance(response['payload'], dict)):
         raise ProtocolError('Owner adapter response identity mismatch')
-    return response['payload']
+    payload = AdapterPayload(response['payload'])
+    payload.stderr = process.stderr if isinstance(process.stderr, str) else ''
+    return payload
