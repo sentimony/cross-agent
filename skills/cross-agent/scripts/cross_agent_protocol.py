@@ -59,6 +59,8 @@ def adapter_stderr(text, secrets=()):
                                                 json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1],
                                                 repr(v)[1:-1], ascii(v)[1:-1],
                                                 v.encode('unicode_escape').decode('ascii'))}
+    # One more level, for an adapter that prints repr() or JSON of the raw request text.
+    forms |= {escape(f)[1:-1] for f in list(forms) for escape in (repr, json.dumps)}
     # Find every match in the original text and replace the merged ranges, so values that
     # contain or overlap each other all disappear.
     # A lookahead finds overlapping repeats of one value too.
@@ -195,19 +197,20 @@ def adapter_call(binding, stage, host, payload, *, timeout=30):
         if isinstance(stderr, bytes):
             stderr = stderr.decode('utf-8', 'replace')
         raise _adapter_error('Owner adapter failed: ' + stage, stage, stderr, tuple(secret_values(request))) from exc
-    if process.returncode or not isinstance(response, dict):
-        text = process.stderr
-        if not (text or '').strip() and isinstance(response, dict) and isinstance(response.get('payload'), dict):
-            # No stderr: a structured reason in a readable envelope still explains the refusal.
-            reason = response['payload'].get('reason')
-            text = reason if isinstance(reason, str) else text
-        raise _adapter_error('Owner adapter rejected: ' + stage, stage, text, tuple(secret_values(request)))
     expected = {'schema_version': 1, 'protocol_version': 1,
                 'owner_id': binding['owner_id'], 'adapter_id': binding['adapter_id'],
                 'contract_version': binding['contract_version'], 'stage': stage}
-    if (set(response) != set(expected) | {'payload'}
-            or any(type(response.get(k)) is not type(v) or response[k] != v
-                   for k, v in expected.items()) or not isinstance(response['payload'], dict)):
+    identity_ok = (isinstance(response, dict) and set(response) == set(expected) | {'payload'}
+                   and all(type(response.get(k)) is type(v) and response[k] == v for k, v in expected.items())
+                   and isinstance(response['payload'], dict))
+    if process.returncode or not isinstance(response, dict):
+        text = process.stderr
+        if not (text or '').strip() and identity_ok:
+            # No stderr: a structured reason in a verified envelope still explains the refusal.
+            reason = response['payload'].get('reason')
+            text = reason if isinstance(reason, str) else text
+        raise _adapter_error('Owner adapter rejected: ' + stage, stage, text, tuple(secret_values(request)))
+    if not identity_ok:
         raise ProtocolError('Owner adapter response identity mismatch')
     payload = AdapterPayload(response['payload'])
     payload.stderr = process.stderr if isinstance(process.stderr, str) else ''

@@ -785,7 +785,8 @@ def dispatch(request, host_context):
                         entry['owner_stage'] = exc.stage or stage
                         if exc.owner_error:
                             entry['owner_error'] = exc.owner_error
-                            with (run / 'run.log').open('ab') as log:
+                            fd = os.open(run / 'run.log', os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+                            with os.fdopen(fd, 'ab') as log:
                                 log.write(('\nowner adapter %s: %s\n' % (entry['owner_stage'], exc.owner_error)).encode('utf-8'))
                         raise
                     entry['integration'] = {k: host.integration[k] for k in

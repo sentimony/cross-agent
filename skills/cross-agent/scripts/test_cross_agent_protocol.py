@@ -124,6 +124,16 @@ class AdapterIOTests(unittest.TestCase):
             with self.assertRaises(ProtocolError) as caught:
                 adapter_call(binding, 'validate', {}, {})
             self.assertEqual(caught.exception.owner_error, 'structured cause')
+            forged = body.replace('"stage")', '"stage")').replace('request[k] for k in keys', 'request[k] if k != "owner_id" else "other" for k in keys')
+            binding = self._adapter(root, forged)
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {}, {})
+            self.assertIsNone(caught.exception.owner_error)
+            binding = self._adapter(root, 'import sys\nprint(repr(sys.stdin.read()), file=sys.stderr)\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'api_token': 'alpha\nbravo'}}, {})
+            self.assertNotIn('alpha', caught.exception.owner_error)
+            self.assertNotIn('bravo', caught.exception.owner_error)
 
     def test_valid_refusal_keeps_the_adapter_stderr_beside_the_payload(self):
         import tempfile
