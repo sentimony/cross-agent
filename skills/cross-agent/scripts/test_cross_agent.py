@@ -395,6 +395,37 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
             stderr_only=dispatch(parse_request('codex [domain]'),third).results[0]
         self.assertEqual(stderr_only['owner_error'],'cause only on stderr')
 
+    def test_owner_adapter_keeps_the_parsed_selector_after_a_target_change(self):
+        from unittest.mock import patch
+        from copy import deepcopy
+        seen=[]
+        def call(binding,stage,host,payload,**kwargs):
+            seen.append((stage,deepcopy(host['task_selection'])))
+            return {'accepted':True,'context':'rules'} if stage=='prepare' else {'accepted':True}
+        first=replace(self.host,integration=self.BINDING,target_identity={'tree':'a'})
+        with patch('cross_agent.adapter_call',side_effect=call):
+            old=dispatch(parse_request('codex [domain]'),first).results[0]
+            seen.clear()
+            new=dispatch(parse_request('codex [domain]'),replace(first,target_identity={'tree':'b'})).results[0]
+        self.assertIn('continuation_skipped',new)
+        self.assertNotEqual(new['task_id'],old['task_id'])
+        self.assertEqual([stage for stage,_ in seen],['prepare','validate','intake'])
+        self.assertTrue(all(row['task_selector'] is None for _,row in seen),seen)
+
+    def test_owner_intake_refusal_keeps_stage_and_masks_request_secrets(self):
+        from unittest.mock import patch
+        host=replace(self.host,integration=self.BINDING,owner_context={'api_token':'ctx-intake-secret'})
+        def call(binding,stage,host,payload,**kwargs):
+            if stage=='intake':
+                return {'accepted':False,'reason':'refused ctx-intake-secret'}
+            return {'accepted':True,'context':'rules'} if stage=='prepare' else {'accepted':True}
+        with patch('cross_agent.adapter_call',side_effect=call):
+            result=dispatch(parse_request('codex [domain]'),host).results[0]
+        self.assertEqual((result['status'],result['owner_stage']),('FAILED','intake'))
+        self.assertEqual(result['owner_error'],'refused ***')
+        self.assertEqual(result['output'],'done')
+        self.assertNotIn('ctx-intake-secret',Path(result['artifacts']['log']).read_text())
+
     def test_reviewer_failure_has_no_owner_stage(self):
         from unittest.mock import patch
         binding={'owner_id':'fixture.owner','adapter_id':'fixture', 'contract_version':1,

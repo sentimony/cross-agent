@@ -50,8 +50,11 @@ def adapter_stderr(text, secrets=()):
     import os
     text = text or ''
     values = [v for n, v in os.environ.items() if len(v) >= 6 and _SECRET_NAME.search(n)]
-    # Mask before the control characters are replaced, so a multi-line secret still matches.
-    for value in values + [s for s in secrets if len(s) >= 4]:
+    values += [s for s in secrets if len(s) >= 4]
+    # The child's text mode turned CRLF and CR into LF, so a multi-line secret is also matched in
+    # that form. Mask the longest values first, and before the control characters are replaced.
+    forms = set(values) | {v.replace('\r\n', '\n').replace('\r', '\n') for v in values}
+    for value in sorted(forms, key=len, reverse=True):
         text = text.replace(value, '***')
     text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text).strip()
     marker = '...(truncated)'

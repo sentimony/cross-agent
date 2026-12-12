@@ -587,6 +587,7 @@ def dispatch(request, host_context):
         except ProtocolError as exc:
             return DispatchResult(target_identity=fresh, results=[{'status': 'UNAVAILABLE', 'reason': str(exc), 'artifacts': {}}])
     host = replace(host, skill_context=skill)
+    parsed_request = request  # the owner adapter gets the selector as the request parsed it
     # A review of a changed target does not inherit the earlier reviewer's session: it starts a
     # new task unless the host named its continuation (--session, --task, --new).
     skipped = None
@@ -760,7 +761,7 @@ def dispatch(request, host_context):
                     entry['artifacts']['patch'] = str(patch_path)
                     entry['patch'] = metadata
                 if host.integration is not None and entry['status'] == 'COMPLETED':
-                    owner_host = dict(_owner_host(host, request), task_id=decision.task_id,
+                    owner_host = dict(_owner_host(host, parsed_request), task_id=decision.task_id,
                                       session_id=decision.session_id, run_id=run_id,
                                       provider_id=entry['cli_session_id'])
                     stage = 'validate'

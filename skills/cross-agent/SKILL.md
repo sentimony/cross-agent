@@ -46,10 +46,11 @@ The host owns permissions, task classification, installed sources and session id
    warning in the result; give it only file edits and local test runs. `--mode` only narrows
    the host profile, never widens it; a `consultation` or `review` host stays `read-only`.
    An execution run from a project whose `host.json` has role `consultation` or `review`
-   (the default) takes a separate host file with `"role": "execution"` and the same
-   `registry_path` and `artifact_root`, passed as `--host-context` (copy the default `host.json`
-   to another file and set its `role` to `execution`; `init-host --role execution` writes the default only
-   where none exists); without it `--mode full` answers `BLOCKED`. Do not overwrite the
+   (`init-host` writes role `execution` unless `--role` says otherwise) takes a separate host file
+   passed as `--host-context`: copy that `host.json` to another path, set `"role": "execution"`
+   and remove its `"profile"` key (or set it to `full`), keeping the same `registry_path` and
+   `artifact_root`; without it `--mode full` answers `BLOCKED`. `init-host` refuses to replace an
+   existing `host.json`. Do not overwrite the
    default `host.json` with `init-host --force`. A Codex `full` run may use a `workspace`
    that is not a git repository; the other Codex profiles need one, and without it the
    launcher and `run --dry-run` answer `UNAVAILABLE` (run `git init` and make a first commit in the folder, or use a
