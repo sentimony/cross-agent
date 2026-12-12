@@ -31,7 +31,7 @@
    Codex refuses a `workspace` outside a git work tree (`Not inside a trusted directory`)
    unless `--skip-git-repo-check` is passed: the launcher passes it for `full` only, so an
    execution run may use a scratch directory, while `read-only` and `no-network` need a
-   git workspace: otherwise the launcher returns `UNAVAILABLE` before any process, with the
+   git workspace: otherwise the launcher returns `UNAVAILABLE` before it starts Codex, with the
    advice to run `git init` and make a first commit in the folder or use a workspace inside a repository, and
    `run --dry-run` shows the same result (the check sits in `_profile_policy`). The flag on `codex exec resume` is not verified against a live CLI.
    The `full` profile needs no host `policy`: the bundled config marks it `supported` on the

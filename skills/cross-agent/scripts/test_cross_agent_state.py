@@ -288,9 +288,8 @@ sys.exit(1)
         third = self.root / 'third'
         third.mkdir()
         (third / 'identity.json').write_text(json.dumps({'tree': 'c'}))
-        (third / 'result.json').write_text(json.dumps({'owner_stage': 'intake'}))
         refused = reserve_session(self.ctx, retry, str(third), target_identity={'tree': 'a'})
-        finish_session(self.ctx, decision.session_id, refused, 'failed', result_path=str(third / 'result.json'))
+        finish_session(self.ctx, decision.session_id, refused, 'failed', reason='OWNER_REFUSED')
         with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
             reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'a'})
         reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'c'})

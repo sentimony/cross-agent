@@ -95,6 +95,10 @@ class AdapterIOTests(unittest.TestCase):
                 adapter_call(binding, 'validate', {'owner_context': {'credentials': {
                     'token': 'long-private-prefix', 'key': 'prefix-other-private-value'}}}, {})
             self.assertEqual(caught.exception.owner_error, '*** done')
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("ab-secret-ab-secret-a end")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'credentials': {'token': 'ab-secret-a'}}}, {})
+            self.assertEqual(caught.exception.owner_error, '*** end')
 
     def test_valid_refusal_keeps_the_adapter_stderr_beside_the_payload(self):
         import tempfile

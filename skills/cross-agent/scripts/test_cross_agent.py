@@ -385,6 +385,8 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual((rejected['status'],rejected['owner_stage']),('FAILED','validate'))
         self.assertEqual(rejected['owner_error'],'summary and findings disagree')
         self.assertIn('summary and findings disagree',rejected['reason'])
+        registry=json.loads((self.root/'second'/'registry.json').read_text())
+        self.assertEqual([run['reason'] for s in registry['sessions'].values() for run in s['runs']],['OWNER_REFUSED'])
         from cross_agent_protocol import AdapterPayload
         quiet=AdapterPayload({'accepted':False});quiet.stderr='cause only on stderr'
         def silent(binding,stage,host,payload,**kwargs):
@@ -425,6 +427,28 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual(result['owner_error'],'refused ***')
         self.assertEqual(result['output'],'done')
         self.assertNotIn('ctx-intake-secret',Path(result['artifacts']['log']).read_text())
+
+    def test_real_adapter_refusal_on_stderr_reaches_result_log_and_registry(self):
+        import sys
+        adapter=self.root/'adapter.py'
+        adapter.write_text('import json, sys\n'
+            'stage = sys.argv[2]\n'
+            'request = json.load(sys.stdin)\n'
+            'keys = ("schema_version", "protocol_version", "owner_id", "adapter_id", "contract_version", "stage")\n'
+            'payload = {"accepted": True, "context": "rules"} if stage == "prepare" else {"accepted": True}\n'
+            'if stage == "intake":\n'
+            '    payload = {"accepted": False}\n'
+            '    sys.stderr.write("intake cause with " + request["owner_context"]["api_token"])\n'
+            'print(json.dumps(dict({k: request[k] for k in keys}, payload=payload)))\n')
+        binding=dict(self.BINDING,installed_root=str(self.root),entrypoint=str(adapter),interpreter=sys.executable)
+        host=replace(self.host,integration=binding,owner_context={'api_token':'real-adapter-secret'})
+        result=dispatch(parse_request('codex [domain]'),host).results[0]
+        self.assertEqual((result['status'],result['owner_stage']),('FAILED','intake'))
+        self.assertEqual(result['owner_error'],'intake cause with ***')
+        self.assertEqual(result['output'],'done')
+        saved=Path(result['artifacts']['result']).read_text()+Path(result['artifacts']['log']).read_text()
+        self.assertNotIn('real-adapter-secret',saved)
+        self.assertIn('intake cause with ***',saved)
 
     def test_reviewer_failure_has_no_owner_stage(self):
         from unittest.mock import patch

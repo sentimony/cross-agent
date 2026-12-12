@@ -806,8 +806,9 @@ def dispatch(request, host_context):
             if run_id is not None:
                 state = 'failed' if entry['status'] in ('FAILED', 'UNAVAILABLE', 'CANCELLED') else 'blocked' if entry['status'] == 'BLOCKED' else 'completed'
                 try:
+                    refused = {'reason': state_store.OWNER_REFUSED} if entry.get('owner_stage') else {}
                     finish_session(host.task_context, decision.session_id, run_id, state,
-                                   result_path=str(run / 'result.json'))
+                                   result_path=str(run / 'result.json'), **refused)
                 except (StateError, OSError) as exc:
                     entry.setdefault('cleanup_errors', []).append('session release failed: ' + str(exc))
                     if entry['status'] not in ('FAILED', 'UNAVAILABLE', 'CANCELLED', 'BLOCKED'):

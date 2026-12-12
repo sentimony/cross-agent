@@ -481,18 +481,16 @@ def preview_session(request, task_context, agent, role, profile, preview=None):
     return decision, runs, decision.task_id is not None and decision.task_id not in known_tasks
 
 
+OWNER_REFUSED = 'OWNER_REFUSED'
+
+
 def _turn_ended(run):
     """True for a completed run, and for a failed one whose reviewer finished and whose report
-    the owner adapter then refused (its result records owner_stage): the provider session saw
-    that run's target either way."""
+    the owner adapter then refused (the run is released with reason OWNER_REFUSED): the provider
+    session saw that run's target either way."""
     if run.get('status') == 'completed':
         return True
-    if run.get('status') != 'failed' or not isinstance(run.get('result_path'), str):
-        return False
-    try:
-        return 'owner_stage' in json.loads(Path(run['result_path']).read_text('utf-8'))
-    except (OSError, ValueError):
-        return False
+    return run.get('status') == 'failed' and run.get('reason') == OWNER_REFUSED
 
 
 def last_target_run(runs):

@@ -56,7 +56,9 @@ def adapter_stderr(text, secrets=()):
     forms = {form for v in values for form in (v, v.replace('\r\n', '\n').replace('\r', '\n'))}
     # Find every match in the original text and replace the merged ranges, so values that
     # contain or overlap each other all disappear.
-    spans = sorted((m.start(), m.end()) for form in forms for m in re.finditer(re.escape(form), text))
+    # A lookahead finds overlapping repeats of one value too.
+    spans = sorted((m.start(), m.start() + len(form)) for form in forms
+                   for m in re.finditer('(?=' + re.escape(form) + ')', text))
     merged = []
     for start, end in spans:
         if merged and start <= merged[-1][1]:
