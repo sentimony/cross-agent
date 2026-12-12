@@ -28,6 +28,12 @@
    instructions). It runs with `acceptEdits`, prompts denied, and `--tools` equal to
    `--allowedTools` (workspace tools, `Agent` and `Skill`), so inherited settings cannot
    add a tool; no MCP servers and no web tools. The launcher stays blocked inside it.
+   Codex refuses a `workspace` outside a git work tree (`Not inside a trusted directory`)
+   unless `--skip-git-repo-check` is passed: the launcher passes it for `full` only, so an
+   execution run may use a scratch directory, while `read-only` and `no-network` need a
+   git workspace: otherwise the launcher returns `UNAVAILABLE` before it starts Codex, with the
+   advice to run `git init` and make a first commit in the folder or use a workspace inside a repository, and
+   `run --dry-run` shows the same result (the check sits in `_profile_policy`). The flag on `codex exec resume` is not verified against a live CLI.
    The `full` profile needs no host `policy`: the bundled config marks it `supported` on the
    owner's attestation. Codex `full` runs with `-s danger-full-access`
    (`sandbox_mode="danger-full-access"` on resume), so network, `.git` writes and writes
@@ -49,8 +55,8 @@
    for Codex and Claude Code alike: run one fresh execution and write down in
    `fresh_evidence` what it showed (CLI version, bounded writes, denied delegation,
    isolation); resume that session once and write down in `resume_evidence` that the same
-   limits held. The launcher names an empty field as `missing_fields` in its
-   `UNAVAILABLE` error and does not check what the text says. `codex exec --json` prints
+   limits held. The launcher names an empty field as `missing_fields` and a field of the
+   wrong type as `invalid_fields` in its `UNAVAILABLE` error and does not check what the text says. `codex exec --json` prints
    no model or effort. The launcher reads them from the last `turn_context` of the
    child's rollout
    (`<CODEX_HOME or HOME/.codex>/sessions/*/*/*/rollout-*-<thread_id>.jsonl`) and records

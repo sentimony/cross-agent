@@ -6,6 +6,17 @@
    and artifact roots (directories created with `mkdir -m 700`, see
    [protocol.md](protocol.md)). `--task new` separates a task; `--new`
    refreshes only its session. Explicit `--session` has exactly one recipient.
+   A review (role `review` or profile `read-only`) that would resume a session whose last run with an ended
+   reviewer turn had another `target_identity` starts a new task instead, so the reviewer does not
+   inherit the old target's context. To continue the old reviewer session anyway, pass its ID
+   as `--session <id>`; `--task <id>` and `--new` also count as an explicit choice and skip the
+   rule. The result then has `continuation_skipped` (`task_id`, `session_id`, `earlier_runs` of
+   the skipped session) and a `warnings` line naming the `--session` form. A host that names a
+   `canonical_issue` has chosen its task, so the rule leaves that task alone and the run resumes
+   as before. A run that another run of the session overtakes with a different target between the
+   check and the reservation is refused with `TARGET_CHANGED`: run it again. A run counts when its
+   reviewer turn ended: it completed, or it failed or was blocked after the provider session
+   answered (a `BLOCKED` answer, an owner adapter refusal, a recorded provider session ID).
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID, and `--status` lists
@@ -23,6 +34,17 @@
    after adoption reports unknown round usage (`adopted session: no baseline`) and keeps
    the cumulative figures as the session total and the baseline for later runs. An
    adopted Codex session keeps measured rounds, but its session total stays incomplete.
+   `adopt` has no `--dry-run`; after it, preview the continuation of the adopted session with
+   `run --dry-run --session <id>` (the registry `session_id` that `adopt` printed). Repeating
+   `adopt` for a provider session the registry already owns under another agent or issue
+   answers `PROVIDER_SESSION_OWNED` with the owning registry `session_id`: run
+   `run --session <id>` with that ID.
+2. To continue an adopted session in the `no-network` profile, pass a host JSON (`--host-context`
+   or an edited `init-host` file) with `"role": "execution"`, `"profile": "no-network"` and a
+   `policy` block (see [protocol.md](protocol.md)); without it the host defaults differ and the
+   run answers `BLOCKED: INCOMPATIBLE_SESSION`, which now names each differing field, the
+   stored and the requested value (`profile: session no-network, request full`) and, for a
+   profile or role difference, to align `--mode` or the host JSON.
 
 ## Status
 
@@ -74,7 +96,10 @@
 1. `--dry-run` resolves agent, model, effort, role, profile and `granted` for each
    recipient without running anything: no registry, artifacts or processes are created.
    It also reports per recipient the task and provider session a run would continue and the
-   number of earlier runs, or that a new task or session starts (`--new`, `--task new`).
+   number of earlier runs, or that a new task or session starts (`--new`, `--task new`). For a
+   review whose target changed since the session's previous run it reports a new task with
+   `target_changed: true`, `previous_task`, `previous_session_id`, `earlier_runs` and
+   `continue_with: --session <id>`.
    The exit code is 1 when a recipient is unavailable.
 2. Without `--host-context` the launcher reads `<state>/host.json` (created by `init-host`,
    mode 0600) or builds a default host JSON. `<state>` is

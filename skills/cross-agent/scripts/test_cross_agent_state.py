@@ -8,7 +8,7 @@ import unittest
 from dataclasses import replace
 from cross_agent_request import Request, AgentChoice
 from cross_agent_state import (TaskContext, StateError, select_session, reserve_session,
-                               update_session, finish_session)
+                               update_session, finish_session, observe_provider_sessions)
 
 
 class SnapshotReadTests(unittest.TestCase):
@@ -92,7 +92,7 @@ class StateTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         self.ctx = TaskContext(str(self.root / 'private'), 'repo:canonical', 'conversation')
-        self.agent = AgentChoice('codex', 'gpt-6.1-sol', 'low', 'review', 'read-only', False)
+        self.agent = AgentChoice('codex', 'gpt-6.2-sol', 'low', 'review', 'read-only', False)
 
     def choose(self, request=None, ctx=None, agent=None, role='review', profile='read-only'):
         return select_session(request or Request('review'), ctx or self.ctx,
@@ -141,6 +141,24 @@ class StateTests(unittest.TestCase):
         explicit = self.choose(Request('x', session_selector=writer.session_id),
                                role='execution', profile='full')
         self.assertEqual(explicit.reason, 'INCOMPATIBLE_SESSION')
+
+    def test_incompatible_session_names_the_differing_fields(self):
+        writer = self.choose(role='execution', profile='no-network')
+        full = self.choose(Request('x', session_selector=writer.session_id),
+                           role='execution', profile='full')
+        self.assertEqual(full.reason, 'INCOMPATIBLE_SESSION')
+        self.assertIn('profile: session no-network, request full', full.detail)
+        self.assertNotIn('role:', full.detail)
+        self.assertIn('--mode', full.detail)
+        self.assertIn('"profile"', full.detail)
+        review = self.choose(Request('x', session_selector=writer.session_id))
+        self.assertIn('role: session execution, request review', review.detail)
+        self.assertIn('profile: session no-network, request read-only', review.detail)
+        other = self.choose(Request('x', new_session=True))
+        model = self.choose(Request('x', session_selector=other.session_id),
+                            agent=replace(self.agent, model='other'))
+        self.assertIn('model: session', model.detail)
+        self.assertNotIn('--mode', model.detail)
 
     def test_legacy_execution_profile_is_stored_and_resumed_as_no_network(self):
         first = self.choose(role='execution', profile='execution')
@@ -218,7 +236,7 @@ class StateTests(unittest.TestCase):
 from cross_agent_state import *
 from cross_agent_request import *
 c=TaskContext(sys.argv[1], 'repo:canonical', 'conversation')
-a=AgentChoice('codex','gpt-6.1-sol','low','review','read-only',False)
+a=AgentChoice('codex','gpt-6.2-sol','low','review','read-only',False)
 d=select_session(Request('x',session_selector=sys.argv[2]),c,a,'review','read-only')
 try:
  reserve_session(c,d,'/other')
@@ -236,13 +254,86 @@ sys.exit(1)
         self.assertEqual(state['sessions'][decision.session_id]['runs'][0]['artifact_path'], '/private/artifact')
         self.assertEqual(self.choose().cli_session_id, 'cli-1')
 
+    def test_reservation_refuses_a_session_whose_last_run_has_another_target(self):
+        artifact = self.root / 'artifact'
+        artifact.mkdir()
+        (artifact / 'identity.json').write_text(json.dumps({'tree': 'a'}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(artifact))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        again = self.choose()
+        self.assertTrue(again.resume)
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED.*--session ' + decision.session_id):
+            reserve_session(self.ctx, again, str(self.root / 'next'), target_identity={'tree': 'b'})
+        reserve_session(self.ctx, again, str(self.root / 'next'), target_identity={'tree': 'a'})
+
+    def test_a_failed_attempt_does_not_stand_for_the_session_target(self):
+        first = self.root / 'first'
+        second = self.root / 'second'
+        for path, tree in ((first, 'a'), (second, 'b')):
+            path.mkdir()
+            (path / 'identity.json').write_text(json.dumps({'tree': tree}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(first))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        again = self.choose()
+        attempt = reserve_session(self.ctx, again, str(second), target_identity={'tree': 'a'})
+        finish_session(self.ctx, decision.session_id, attempt, 'failed')
+        retry = self.choose()
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, retry, str(self.root / 'third'), target_identity={'tree': 'b'})
+        # A run whose reviewer finished and whose report the owner adapter refused did reach the session.
+        third = self.root / 'third'
+        third.mkdir()
+        (third / 'identity.json').write_text(json.dumps({'tree': 'c'}))
+        refused = reserve_session(self.ctx, retry, str(third), target_identity={'tree': 'a'})
+        finish_session(self.ctx, decision.session_id, refused, 'failed', reason='OWNER_REFUSED')
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'a'})
+        reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'c'})
+
+    def test_a_blocked_run_that_reached_the_provider_session_counts_as_its_target(self):
+        first = self.root / 'first'
+        second = self.root / 'second'
+        for path, tree in ((first, 'a'), (second, 'b')):
+            path.mkdir()
+            (path / 'identity.json').write_text(json.dumps({'tree': tree}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(first))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        again = self.choose()
+        blocked = reserve_session(self.ctx, again, str(second), target_identity={'tree': 'a'})
+        update_session(self.ctx, decision.session_id, blocked, observed_cli_session_id='cli-1')
+        finish_session(self.ctx, decision.session_id, blocked, 'blocked')
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, self.choose(), str(self.root / 'third'), target_identity={'tree': 'a'})
+
+    def test_a_failed_run_with_observed_provider_ids_counts_as_its_target(self):
+        first = self.root / 'first'
+        second = self.root / 'second'
+        for path, tree in ((first, 'a'), (second, 'b')):
+            path.mkdir()
+            (path / 'identity.json').write_text(json.dumps({'tree': tree}))
+        decision = self.choose()
+        run = reserve_session(self.ctx, decision, str(first))
+        update_session(self.ctx, decision.session_id, run, cli_session_id='cli-1', actual_model=self.agent.model)
+        finish_session(self.ctx, decision.session_id, run)
+        attempt = reserve_session(self.ctx, self.choose(), str(second), target_identity={'tree': 'a'})
+        observe_provider_sessions(self.ctx, decision.session_id, attempt, ['cli-1'])
+        finish_session(self.ctx, decision.session_id, attempt, 'failed')
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, self.choose(), str(self.root / 'third'), target_identity={'tree': 'a'})
+
     def test_dead_process_recovery_preserves_artifacts(self):
         decision = self.choose()
         script = """import sys
 from cross_agent_state import *
 c=TaskContext(sys.argv[1],'repo:canonical','conversation')
 from cross_agent_request import Request, AgentChoice
-a=AgentChoice('codex','gpt-6.1-sol','low','review','read-only',False)
+a=AgentChoice('codex','gpt-6.2-sol','low','review','read-only',False)
 d=select_session(Request('x',session_selector=sys.argv[3]),c,a,'review','read-only')
 print(reserve_session(c,d,'/crashed/artifacts'))
 """
@@ -433,7 +524,7 @@ print(reserve_session(c,d,'/crashed/artifacts'))
 from cross_agent_state import *
 from cross_agent_request import *
 c=TaskContext(sys.argv[1],'repo:canonical','conversation')
-a=AgentChoice('codex','gpt-6.1-sol','low','review','read-only',False)
+a=AgentChoice('codex','gpt-6.2-sol','low','review','read-only',False)
 d=select_session(Request('x',session_selector=sys.argv[2]),c,a,'review','read-only')
 r=reserve_session(c,d,'/concurrent-artifacts')
 print('reserved',flush=True)

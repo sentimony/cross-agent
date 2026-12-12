@@ -19,7 +19,8 @@ import uuid
 import cross_agent_state as state_store
 import cross_agent_patch as patch_capture
 import cli_transport as transport
-from cross_agent_protocol import (ProtocolError, validate_binding, load_skill_context, adapter_call, prepare_stop)
+from cross_agent_protocol import (ProtocolError, validate_binding, load_skill_context, adapter_call, prepare_stop,
+                                  adapter_stderr, secret_values)
 from cross_agent_profiles import WRITER_PROFILES, profile_grants
 from cross_agent_request import (AgentGroup, FAMILIES, FORM_HINT, default_groups, load_config, parse_request,
                                  reject_duplicate_recipients, resolve_agents, UnavailableError)
@@ -155,6 +156,35 @@ def _defer_sigterm():
         yield
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+def preflight_profile(agent, host):
+    """Refuse a recipient whose profile cannot run here, before any session exists: the profile
+    policy (git work tree, host policy) and, for a Claude Code read-only run, declared roots
+    outside the workspace. Raises CrossReviewError or UnavailableError."""
+    transport._profile_policy(agent.family, host.workspace, agent.profile,
+                              transport.ProfileContext('preflight', 'preflight', agent.role,
+                                                       agent.profile, host.policy))
+    if agent.family == 'claude-code' and agent.profile == 'read-only':
+        # Conservative rule: refuse a declared root outside the workspace; the CLI's own read
+        # boundary is not verified.
+        workspace = Path(host.workspace).resolve()
+        for root in host.required_roots:
+            if not Path(root).resolve().is_relative_to(workspace):
+                raise UnavailableError('read-only profile cannot read: ' + root)
+
+
+def _owner_rejection(message, stage, payload, request=None):
+    """A ProtocolError for an adapter reply with accepted != true, keeping a bounded reason;
+    request is what the adapter received, whose secret-named fields are masked."""
+    reason = payload.get('reason') if isinstance(payload, dict) else None
+    if not isinstance(reason, str) or not reason.strip():
+        reason = getattr(payload, 'stderr', None)
+    detail = adapter_stderr(reason, tuple(secret_values(request))) if isinstance(reason, str) else None
+    detail = detail or None
+    error = ProtocolError(message + (': ' + detail if detail else ''))
+    error.stage, error.owner_error = stage, detail
+    return error
 
 
 def _process(argv, brief, run, host, env):
@@ -573,6 +603,22 @@ def dispatch(request, host_context):
         except ProtocolError as exc:
             return DispatchResult(target_identity=fresh, results=[{'status': 'UNAVAILABLE', 'reason': str(exc), 'artifacts': {}}])
     host = replace(host, skill_context=skill)
+    parsed_request = request  # the owner adapter gets the selector as the request parsed it
+    # A review of a changed target does not inherit the earlier reviewer's session: it starts a
+    # new task unless the host named its continuation (--session, --task, --new).
+    skipped = None
+    for group, agent in zip(groups, preflight):
+        if not isinstance(agent, UnavailableError):
+            try:
+                # An unavailable recipient launches nothing, so it must not move the others to a new task.
+                preflight_profile(agent, host)
+            except (transport.CrossReviewError, UnavailableError):
+                continue
+            skipped = state_store.changed_review_target(
+                replace(request, agent_groups=(group,)), host.task_context, agent, fresh)
+            if skipped:
+                request = replace(request, task_selector='new')
+                break
     host = replace(host, target_identity=fresh,
                    task_context=replace(host.task_context, canonical_issue=None)
                    if request.task_selector == 'new' else host.task_context)
@@ -580,6 +626,11 @@ def dispatch(request, host_context):
     if any(not isinstance(a, UnavailableError) and a.family == 'codex' and a.profile == 'no-network'
            for a in preflight):
         result.warnings.append(CODEX_NO_NETWORK_WARNING)
+    if skipped:
+        result.warnings.append(
+            'review target changed since the previous run of session %s (task %s, %d earlier runs): '
+            'started a new task; pass --session %s to continue that session'
+            % (skipped['session_id'], skipped['task_id'], skipped['earlier_runs'], skipped['session_id']))
     if not groups:
         result.results.append({'status': 'UNAVAILABLE', 'reason': 'no configured other agents'})
     for group, agent in zip(groups, preflight):
@@ -591,6 +642,8 @@ def dispatch(request, host_context):
                  'granted': None if isinstance(agent, UnavailableError)
                  else profile_grants(agent.family, agent.profile),
                  'actions_observed': None, 'subagents': {'observed': None, 'unexpected': None}}
+        if skipped:
+            entry['continuation_skipped'] = {k: skipped[k] for k in ('task_id', 'session_id', 'earlier_runs')}
         result.results.append(entry)
         run = run_id = decision = previous_run = patch_lock = None
         cancelled = adopted = False
@@ -601,20 +654,19 @@ def dispatch(request, host_context):
                 single = replace(single, task_selector=result.task_id)
             if isinstance(agent, UnavailableError):
                 raise agent
+            implicit_review = state_store.implicit_review_continuation(
+                replace(request, agent_groups=(group,)), host.task_context, agent)
             if host.patch_base is not None:
                 patch_lock = patch_capture.reserve(host.workspace, host.patch_base)
-            if agent.family == 'claude-code' and agent.profile == 'read-only':
-                # Conservative rule: refuse a declared root outside the workspace; the
-                # CLI's own read boundary is not verified.
-                workspace = Path(host.workspace).resolve()
-                for root in host.required_roots:
-                    if not Path(root).resolve().is_relative_to(workspace):
-                        raise UnavailableError('read-only profile cannot read: ' + root)
+            # Check the profile's preconditions before a session exists, as run --dry-run does, so a
+            # refusal (no git work tree, missing policy, a root outside the workspace) leaves
+            # nothing to resume once it is fixed.
+            preflight_profile(agent, host)
             decision = select_session(single, host.task_context, agent, agent.role, agent.profile)
             entry.update(task_id=decision.task_id, session_id=decision.session_id,
                          role=decision.role, profile=decision.profile, selection_reason=decision.reason)
             if decision.status != 'READY':
-                raise StateError(decision.reason)
+                raise StateError(decision.reason + (': ' + decision.detail if decision.detail else ''))
             result.task_id = decision.task_id
             if decision.resume and not decision.cli_session_id:
                 raise UnavailableError('resume identity unavailable; use --new for a fresh session')
@@ -625,8 +677,12 @@ def dispatch(request, host_context):
                     adopted = registry['sessions'][decision.session_id].get('adopted') is True
                 round_no = len(runs) + 1
                 if runs:
-                    prior = Path(runs[-1]['artifact_path'])
-                    previous_run = prior
+                    # An implicit review continuation reads the run its target check used.
+                    shaped = state_store.last_target_run(runs) if implicit_review else None
+                    # Usage accounting keeps the newest attempt; the report and the target delta
+                    # come from the run the target check used.
+                    previous_run = Path(runs[-1]['artifact_path'])
+                    prior = Path((shaped or runs[-1])['artifact_path'])
                     previous_file = prior / 'identity.json'
                     if previous_file.is_file():
                         previous = json.loads(previous_file.read_text('utf-8'))
@@ -656,7 +712,8 @@ def dispatch(request, host_context):
             launch_id = cli_id if not resume and agent.family == 'claude-code' else None
             with _defer_sigterm():
                 run_id = reserve_session(host.task_context, decision, str(run), launch_id, host.label,
-                                         host.brief_metrics)
+                                         host.brief_metrics,
+                                         result.target_identity if implicit_review else None)
             entry['run_id'] = run_id
             context = transport.ProfileContext(decision.task_id, host.task_context.conversation_id,
                                                decision.role, decision.profile, host.policy)
@@ -666,7 +723,7 @@ def dispatch(request, host_context):
             if agent.family == 'antigravity':
                 transport.check_agy_isolation(env)
             child_env = transport.reviewer_environment(env, agent.family, pass_env=host.pass_env,
-                                                       context=context)
+                                                       context=context, repo=Path(host.workspace))
             entry['status'], entry['reason'] = _process(argv, brief, run, host, child_env)
             cancelled = entry['status'] == 'CANCELLED' or entry['reason'] == 'PROCESS_CLEANUP_UNCONFIRMED'
             # A rejected/failed completion can still have performed authorized
@@ -726,17 +783,41 @@ def dispatch(request, host_context):
                     entry['artifacts']['patch'] = str(patch_path)
                     entry['patch'] = metadata
                 if host.integration is not None and entry['status'] == 'COMPLETED':
-                    owner_host = dict(_owner_host(host, request), task_id=decision.task_id,
+                    owner_host = dict(_owner_host(host, parsed_request), task_id=decision.task_id,
                                       session_id=decision.session_id, run_id=run_id,
                                       provider_id=entry['cli_session_id'])
-                    validated = adapter_call(host.integration, 'validate', json.loads(json.dumps(owner_host)),
-                        {'result': dict(entry)}, timeout=host.timeout_seconds)
-                    if validated.get('accepted') is not True:
-                        raise ProtocolError('Owner adapter rejected domain result')
-                    intake = adapter_call(host.integration, 'intake', json.loads(json.dumps(owner_host)),
-                        {'result': dict(entry)}, timeout=host.timeout_seconds)
-                    if intake.get('accepted') is not True:
-                        raise ProtocolError('Owner adapter rejected domain intake')
+                    stage = 'validate'
+                    try:
+                        validated = adapter_call(host.integration, 'validate', json.loads(json.dumps(owner_host)),
+                            {'result': dict(entry)}, timeout=host.timeout_seconds)
+                        if validated.get('accepted') is not True:
+                            raise _owner_rejection('Owner adapter rejected domain result', 'validate', validated, owner_host)
+                        stage = 'intake'
+                        intake = adapter_call(host.integration, 'intake', json.loads(json.dumps(owner_host)),
+                            {'result': dict(entry)}, timeout=host.timeout_seconds)
+                        if intake.get('accepted') is not True:
+                            raise _owner_rejection('Owner adapter rejected domain intake', 'intake', intake, owner_host)
+                    except ProtocolError as exc:
+                        # The completed answer stays in entry['output']; owner_stage tells
+                        # the host that the report exists but the owner adapter refused it.
+                        entry['owner_stage'] = exc.stage or stage
+                        if exc.owner_error:
+                            entry['owner_error'] = exc.owner_error
+                            try:
+                                # O_NONBLOCK keeps a FIFO planted at the path from blocking the run.
+                                fd = os.open(run / 'run.log',
+                                             os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK)
+                                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                                    os.close(fd)
+                                    raise OSError('run.log is not a regular file')
+                                with os.fdopen(fd, 'ab') as log:
+                                    log.write(('\nowner adapter %s: %s\n'
+                                               % (entry['owner_stage'], exc.owner_error)).encode('utf-8'))
+                            except OSError as log_error:
+                                # The refusal stays the reason; the log failure is reported beside it.
+                                entry.setdefault('cleanup_errors', []).append(
+                                    'owner log append failed: ' + str(log_error))
+                        raise
                     entry['integration'] = {k: host.integration[k] for k in
                         ('owner_id', 'adapter_id', 'contract_version', 'protocol_version')}
                     entry['domain_result'] = validated
@@ -759,8 +840,9 @@ def dispatch(request, host_context):
             if run_id is not None:
                 state = 'failed' if entry['status'] in ('FAILED', 'UNAVAILABLE', 'CANCELLED') else 'blocked' if entry['status'] == 'BLOCKED' else 'completed'
                 try:
+                    refused = {'reason': state_store.OWNER_REFUSED} if entry.get('owner_stage') else {}
                     finish_session(host.task_context, decision.session_id, run_id, state,
-                                   result_path=str(run / 'result.json'))
+                                   result_path=str(run / 'result.json'), **refused)
                 except (StateError, OSError) as exc:
                     entry.setdefault('cleanup_errors', []).append('session release failed: ' + str(exc))
                     if entry['status'] not in ('FAILED', 'UNAVAILABLE', 'CANCELLED', 'BLOCKED'):

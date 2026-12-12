@@ -52,7 +52,21 @@
    `config_isolated`; see [CLI runtime](cli-runtime.md)). When evidence is empty, the
    launcher answers
    `UNAVAILABLE: execution needs verified scoped host policy; missing_fields: ["fresh_evidence"]`
-   (and `"resume_evidence"` for a resume). `answer` carries the host's reply to a prior
+   (and `"resume_evidence"` for a resume). Both evidence fields are non-empty strings; a
+   list or other type is named in `invalid_fields` (for example
+   `fresh_evidence: expected non-empty string, got list`), not in `missing_fields`. A
+   `policy` block for `no-network`:
+
+   ```json
+   "policy": {"family": "codex", "repo": "<absolute repo root>",
+              "fresh_evidence": "<non-empty string>", "resume_evidence": "<non-empty string>",
+              "local_actions": ["read", "write-workspace"],
+              "delegation_blocked": true, "config_isolated": true}
+   ```
+
+   `family` and `repo` are strings, `local_actions` is a list of strings
+   (`orchestrate` is also required for `claude-code`), the last two fields are booleans
+   (`config_isolated` must be `true` for `codex`). `answer` carries the host's reply to a prior
    `USER_INPUT_REQUIRED` handoff.
 3. Generic `DispatchResult` schema1 preserves task ID, target identity and recipient
    results. Each run records host session/run IDs, provider ID, actual model/effort,
@@ -111,7 +125,8 @@
    An available recipient carries `session`: `action` (`resume`, `new` or `blocked`), `reason`,
    `task` (the task id, or `new`), `session_id`, `cli_session_id` and `earlier_runs`, read
    from the registry without writing it. Recipients are decided in order on one in-memory
-   copy, as a run decides them; a `blocked` session carries only `action` and `reason`.
+   copy, as a run decides them; a `blocked` session carries `action` and `reason`, and `detail` when the registry names the
+   differing fields.
 3. `status` prints one line per session, or the rows below with `--json`.
    `show <file>` prints the status and answer text of each recipient of a saved `run` stdout
    or of a `result.json` (see "Result JSON" below).
@@ -170,7 +185,11 @@ omitted):
 
 1. Several recipients give several entries in `results`, in request order; always iterate
    over `results`, also for one recipient.
-2. `status` is one of the generic statuses. A recipient that did not finish has no
+2. `status` is one of the generic statuses. When the owner adapter refuses a completed
+   report, the recipient is `FAILED` and adds `owner_stage` (`validate` or `intake`) and,
+   when the adapter gave one, `owner_error` (its stderr or `reason`, with the values of secret-named environment variables and request fields masked, cut to
+   500 characters, also appended to `run.log`); `output` keeps the reviewer's report.
+   A recipient that did not finish has no
    `output` or a partial one and carries `reason`. `CONSULTATION_REQUIRED` and
    `USER_INPUT_REQUIRED` add `handoff` (`question`, `options`, `evidence`, `consultants`),
    or `handoff_invalid: true` with the question in `output`.

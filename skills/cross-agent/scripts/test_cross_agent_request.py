@@ -12,7 +12,7 @@ def document():
         family: {"models": {model: ["low", "medium"]}, "default_model": model,
                  "default_effort": "low", "profiles": ["read-only"],
                  "capabilities": {"read-only": "supported"}}
-        for family, model in [("codex", "gpt-6.1-sol"),
+        for family, model in [("codex", "gpt-6.2-sol"),
                               ("claude-code", "claude-opus-5-5"),
                               ("antigravity", "gemini-4-argon")]}}
 
@@ -27,7 +27,7 @@ class RequestTests(unittest.TestCase):
 
     def test_identical_recipients_are_rejected_but_distinct_ones_pass(self):
         cfg = self.config()
-        for text in ('[a] codex codex', '[a] codex sol low codex gpt-6.1-sol low',
+        for text in ('[a] codex codex', '[a] codex sol low codex gpt-6.2-sol low',
                      '[a] claude opus claude claude-opus-5-5 low'):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'duplicate recipient'):
                 r.resolve_agents(r.parse_request(text), cfg, 'antigravity')
@@ -129,7 +129,7 @@ class RequestTests(unittest.TestCase):
         cfg = r.load_config(user_config=user, project_config=project, role='review', profile='read-only')
         with self.assertRaises(r.UnavailableError):
             r.resolve_agents(r.parse_request('[a] codex'), cfg, 'claude')
-        project = document(); project['agents']['codex']['models']['gpt-6.1-sol'].append('max')
+        project = document(); project['agents']['codex']['models']['gpt-6.2-sol'].append('max')
         with self.assertRaises(ValueError):
             r.load_config(user_config=user, project_config=project, role='review', profile='read-only')
         with tempfile.TemporaryDirectory() as tmp:
@@ -195,13 +195,26 @@ class BundledDefaultTests(unittest.TestCase):
         execution = r.load_config(host_config=cross_agent.DEFAULT_CONFIG, role='execution', profile='execution')
         writer = r.resolve_agents(r.parse_request('[a]'), execution, 'claude-code')
         self.assertEqual([(c.family, c.model, c.effort) for c in writer],
-                         [('codex', 'gpt-6.1-sol', 'medium')])
+                         [('codex', 'gpt-6.2-sol', 'medium')])
         # Config allows a Claude Code writer; transport still requires an orchestrate policy.
         orchestrator = r.resolve_agents(r.parse_request('[a] claude'), execution, 'codex')[0]
         self.assertEqual((orchestrator.family, orchestrator.profile), ('claude-code', 'no-network'))
 
 
-def one_agent(family='codex', model='gpt-6.1-sol', **changes):
+class UnknownModelRefusalTests(unittest.TestCase):
+    def test_refusal_names_model_effort_and_where_to_allow_it(self):
+        import cross_agent
+        review = r.load_config(host_config=cross_agent.DEFAULT_CONFIG, role='review', profile='read-only')
+        with self.assertRaises(ValueError) as caught:
+            r.resolve_agents(r.parse_request('[a] codex gpt-9.9-nova high'), review, 'claude-code')
+        message = str(caught.exception)
+        self.assertIn('unknown or unauthorized model/effort', message)
+        self.assertIn('codex gpt-9.9-nova high', message)
+        self.assertIn('config/default.json', message)
+        self.assertIn('--config', message)
+
+
+def one_agent(family='codex', model='gpt-6.2-sol', **changes):
     base = {"models": {model: ["low"]}, "default_model": model, "default_effort": "low",
             "profiles": ["read-only", "no-network", "full"],
             "capabilities": {"read-only": "supported", "no-network": "supported", "full": "supported"}}
@@ -299,11 +312,13 @@ class DefaultConfigTests(unittest.TestCase):
         levels = ['low', 'medium', 'high']
         self.assertEqual(self.doc['claude-code']['models'],
                          {'claude-opus-5-5': levels, 'claude-sonnet-5-5': levels})
-        self.assertEqual(self.doc['codex']['models'], {'gpt-6.1-sol': levels, 'gpt-6.1-terra': levels})
+        self.assertEqual(self.doc['codex']['models'],
+                         {'gpt-6.2-sol': levels, 'gpt-6.1-sol': levels, 'gpt-6.1-terra': levels})
         self.assertEqual(self.doc['antigravity']['models'],
-                         {'gemini-4-argon': levels, 'gemini-3.8-flash': levels})
-        for family, model in (('claude-code', 'claude-opus-5-5'), ('codex', 'gpt-6.1-sol'),
-                              ('antigravity', 'gemini-4-argon')):
+                         {'gemini-4-carbon': levels, 'gemini-4-argon': levels,
+                          'gemini-3.8-flash': levels})
+        for family, model in (('claude-code', 'claude-opus-5-5'), ('codex', 'gpt-6.2-sol'),
+                              ('antigravity', 'gemini-4-carbon')):
             self.assertEqual((self.doc[family]['default_model'], self.doc[family]['default_effort']),
                              (model, 'medium'))
         for gone in ('fable', 'xhigh', '"max"'):

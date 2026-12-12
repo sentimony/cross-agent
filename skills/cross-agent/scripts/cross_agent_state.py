@@ -38,6 +38,7 @@ class SessionDecision:
     effort: Optional[str] = None
     role: Optional[str] = None
     profile: Optional[str] = None
+    detail: Optional[str] = None
 
 
 class StateError(ValueError):
@@ -48,6 +49,18 @@ def _field(session, key):
     """Field of a stored session or a decision; a legacy 'execution' profile reads as 'no-network'."""
     value = session[key] if isinstance(session, dict) else getattr(session, key)
     return canonical_profile(value) if key == 'profile' else value
+
+
+def _mismatch(session, key):
+    """Name the fields on which a selected session differs from the request, with the stored
+    and requested values, and how to align a profile or role difference."""
+    parts = ['%s: session %s, request %s' % (name, _field(session, name), value)
+             for name, value in key.items() if _field(session, name) != value]
+    detail = '; '.join(parts)
+    if any(part.startswith(('profile:', 'role:')) for part in parts):
+        detail += ('; align the request with the session: --mode, or "profile" and "role" in the '
+                   'host JSON (a no-network session also needs "policy")')
+    return detail
 
 
 def _private(st, is_dir, path, label):
@@ -366,8 +379,8 @@ def _decide(data, request, ctx, agent, role, profile):
     if role == 'consultation' and ctx.preserve_review_role:
         role = 'review'
 
-    def blocked(reason, task=None):
-        return SessionDecision('BLOCKED', reason, task)
+    def blocked(reason, task=None, detail=None):
+        return SessionDecision('BLOCKED', reason, task, detail=detail)
     tasks = data['tasks']
     selector = request.task_selector
     if selector and selector != 'new':
@@ -411,7 +424,7 @@ def _decide(data, request, ctx, agent, role, profile):
         if selected is None:
             return blocked('UNKNOWN_SESSION', task_id)
         if selected not in compatible:
-            return blocked('INCOMPATIBLE_SESSION', task_id)
+            return blocked('INCOMPATIBLE_SESSION', task_id, _mismatch(selected, key))
         compatible = [selected]
     if not request.new_session and len(compatible) > 1:
         return blocked('AMBIGUOUS_SESSION', task_id)
@@ -468,6 +481,67 @@ def preview_session(request, task_context, agent, role, profile, preview=None):
     return decision, runs, decision.task_id is not None and decision.task_id not in known_tasks
 
 
+OWNER_REFUSED = 'OWNER_REFUSED'
+
+
+def _turn_ended(run):
+    """True for a completed run, and for a failed or blocked one whose reviewer turn ended: the
+    run recorded the provider session it reached (a BLOCKED answer, an owner refusal), or was
+    released with reason OWNER_REFUSED. The provider session saw that run's target either way."""
+    if run.get('status') == 'completed':
+        return True
+    if run.get('status') not in ('failed', 'blocked'):
+        return False
+    return (run.get('reason') == OWNER_REFUSED or bool(run.get('observed_cli_session_id'))
+            or bool(run.get('observed_cli_session_ids')) or bool(run.get('cli_session_id')))
+
+
+def last_target_run(runs):
+    """The newest run whose reviewer turn ended, so shaped the provider session; a failed,
+    blocked or still running attempt did not, and its recorded target must not stand for the
+    session."""
+    for run in reversed(runs):
+        if _turn_ended(run):
+            return run
+    return None
+
+
+def implicit_review_continuation(request, task_context, agent):
+    """True for a review (role review or profile read-only) that names no continuation: no
+    --session, --task or --new, and no canonical_issue (the host chose the task)."""
+    return not (request.session_selector or request.task_selector or request.new_session
+                or task_context.canonical_issue
+                or (agent.role != 'review' and canonical_profile(agent.profile) != 'read-only'))
+
+
+def changed_review_target(request, task_context, agent, target_identity, preview=None):
+    """For a review (role review or profile read-only) that would resume a session without an
+    explicit --session, --task or --new (a host that names a canonical_issue has chosen the task, so the
+    rule leaves it alone): the earlier run's target identity when it differs from
+    target_identity, so the caller starts a new task instead. Returns None when the request
+    names its continuation, would not resume, or the target is unchanged or not recorded;
+    else a dict with task_id, session_id, earlier_runs and previous_target_identity. Reads a
+    lock-free snapshot and writes nothing."""
+    if not implicit_review_continuation(request, task_context, agent):
+        return None
+    try:
+        decision, runs, _ = preview_session(request, task_context, agent, agent.role,
+                                            agent.profile, preview)
+        if decision.status != 'READY' or not decision.resume or not runs:
+            return None
+        data, _known = preview or preview_registry(task_context)
+        last = last_target_run(data['sessions'][decision.session_id]['runs'])
+        if last is None:
+            return None
+        previous = json.loads((Path(last['artifact_path']) / 'identity.json').read_text('utf-8'))
+    except (StateError, OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(previous, dict) or previous == target_identity:
+        return None
+    return {'task_id': decision.task_id, 'session_id': decision.session_id, 'earlier_runs': runs,
+            'previous_target_identity': previous}
+
+
 def adopt_session(context, agent, cli_session_id):
     """Bind an existing provider session, started outside the launcher, to a new registry
     session so later runs resume it. The trusted host supplies the ID; repeating the
@@ -488,7 +562,9 @@ def adopt_session(context, agent, cli_session_id):
                 issue = data['tasks'][session['task_id']]['canonical_issue']
                 if all(_field(session, k) == v for k, v in key.items()) and issue == ctx.canonical_issue:
                     return session['session_id']
-                raise StateError('PROVIDER_SESSION_OWNED')
+                raise StateError('PROVIDER_SESSION_OWNED: registry session_id %s owns this provider '
+                                 'session; continue it with run --session %s using the agent, model, effort, '
+                                 'role, profile and issue of that session' % (session['session_id'], session['session_id']))
         issue = ctx.canonical_issue
         task_id = ('issue:' + quote(json.dumps([ctx.repo, issue], separators=(',', ':')), safe='')
                    if issue else str(uuid.uuid4()))
@@ -536,12 +612,16 @@ def check_label(label):
 
 
 def reserve_session(context, decision, artifact_path, launch_cli_session_id=None, label=None,
-                    brief_metrics=None):
+                    brief_metrics=None, target_identity=None):
     """Return host run UUID; atomically reject another live owner.
 
     launch_cli_session_id is the provider session ID the launcher assigns to a fresh
     run (Claude Code --session-id). It only locates the run's transcript while it is
     running; it is not a verified or resumable binding and owns nothing.
+
+    target_identity is given for a review that continues a session on its own: when another
+    run of that session finished with a different target after the selection, the
+    reservation is refused (TARGET_CHANGED) so the review does not inherit that context.
     """
     if decision.status != 'READY':
         raise StateError(decision.reason)
@@ -569,6 +649,16 @@ def reserve_session(context, decision, artifact_path, launch_cli_session_id=None
                 or decision.cli_session_id != session['cli_session_id']):
             raise StateError('INCOMPATIBLE_SESSION')
         _recover(session)
+        last = last_target_run(session['runs'])
+        if target_identity is not None and decision.resume and last is not None:
+            try:
+                previous = json.loads((Path(last['artifact_path']) / 'identity.json').read_text('utf-8'))
+            except (OSError, ValueError, KeyError, TypeError):
+                previous = None
+            if isinstance(previous, dict) and previous != target_identity:
+                raise StateError('TARGET_CHANGED: another run of session %s finished with a different target '
+                                 'after the selection; run again, or pass --session %s to continue it'
+                                 % (decision.session_id, decision.session_id))
         run_id = str(uuid.uuid4())
         run = dict(run_id=run_id, pid=os.getpid(), status='running',
                    artifact_path=artifact_path, started_at=time.time())

@@ -2,7 +2,7 @@
 name: cross-agent
 description: Delegate a consultation, second opinion or installed-skill run to another agent CLI, keeping compatible sessions. Use when the user asks a different agent CLI for one of these. Review policy comes from an installed owner adapter.
 metadata:
-  version: "0.0.18"
+  version: "0.0.19"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
 argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>]"
@@ -45,6 +45,17 @@ The host owns permissions, task classification, installed sources and session id
    [cli-runtime.md](cli-runtime.md)), needs the verified host `policy`, and gets a
    warning in the result; give it only file edits and local test runs. `--mode` only narrows
    the host profile, never widens it; a `consultation` or `review` host stays `read-only`.
+   An execution run from a project whose `host.json` has role `consultation` or `review`
+   (`init-host` writes role `execution` unless `--role` says otherwise) takes a separate host file
+   passed as `--host-context`: copy that `host.json` to another path, set `"role": "execution"`
+   and remove its `"profile"` key (or set it to `full`), keeping the same `registry_path` and
+   `artifact_root`; without it `--mode full` answers `BLOCKED`. `init-host` refuses to replace an
+   existing `host.json`. Do not overwrite the
+   default `host.json` with `init-host --force`. A Codex `full` run may use a `workspace`
+   that is not a git repository; the other Codex profiles need one, and without it the
+   launcher and `run --dry-run` answer `UNAVAILABLE` (run `git init` and make a first commit in the folder, or use a
+   workspace inside a repository). When the launcher computes the target identity itself (the host JSON has no `target_identity`),
+   only Codex recipients run outside git; any other agent still needs a git work tree with a commit.
 7. When the task must read paths outside `workspace`, list them in `required_roots`: a
    Claude Code read-only run is refused before launch if any is outside the workspace.
 
@@ -91,7 +102,10 @@ The host owns permissions, task classification, installed sources and session id
    and artifact roots (directories created with `mkdir -m 700`, see
    [protocol.md](protocol.md)). `--task new` separates a task (a review of a new target
    starts a new task: pass `--task new`); `--new` refreshes only its session. Explicit
-   `--session` has exactly one recipient.
+   `--session` has exactly one recipient. A review (role `review` or profile `read-only`) whose
+   target identity differs from the session's previous run starts a new task by itself (not when
+   the host JSON names a `canonical_issue`);
+   `--session <id>` continues the earlier reviewer session.
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID. Open
@@ -122,6 +136,9 @@ The host owns permissions, task classification, installed sources and session id
    Read the answer from the saved `run` stdout with `scripts/cross_agent.py show <file>` (status
    and `output` of each recipient; exit 2 when the file is not a run result); the JSON shape is
    under "Result JSON" in [protocol.md](protocol.md).
+   When the owner adapter refuses a finished report, the result is `FAILED` with
+   `owner_stage` (`validate` or `intake`), the reviewer's `output` kept, and the adapter's
+   cut stderr or structured `reason` in `owner_error` and `run.log`; a `FAILED` result without `owner_stage` is not that refusal: read `reason`.
    Each result records `profile`, `granted` (what the launcher's flags allow, not what the
    child did) and `actions_observed: null`.
    For `BLOCKED` caused by `INCOMPATIBLE_SESSION` and for `FAILED` caused by `TIMEOUT`, transfer

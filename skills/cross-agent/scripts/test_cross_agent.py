@@ -26,6 +26,8 @@ class ProcessContract(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
+        (self.root / '.git').mkdir()  # Codex profiles other than full need a git workspace
+        (self.root / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         import sys
@@ -42,6 +44,8 @@ sid=args[-2] if 'resume' in args else str(uuid.uuid4())
 print(json.dumps({'type':'thread.started','thread_id':sid}),flush=True)
 print(json.dumps({'type':'session_meta','payload':{'model':args[args.index('-m')+1],'reasoning_effort':args[args.index('-m')+3].split('"')[1]}}),flush=True)
 value={'schema_version':1,'status':'COMPLETED','output':'done'}
+if 'REPORT_' in brief:
+ value['output']=brief[brief.index('REPORT_'):].split()[0].strip('[]')
 if 'HANDOFF' in brief and 'Host answer' not in brief:
  value.update(status='CONSULTATION_REQUIRED',handoff={'question':'Which?','options':['A','B'],'evidence':[],'consultants':['claude-code']})
 if 'MISMATCH' in brief:
@@ -51,7 +55,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         (self.bin / 'codex').write_text(fixture)
         (self.bin / 'codex').chmod(0o700)
         self.policy = {'schema_version': 1, 'agents': {'codex': {
-            'models': {'gpt-6.1-sol': ['low', 'medium']}, 'default_model': 'gpt-6.1-sol',
+            'models': {'gpt-6.2-sol': ['low', 'medium']}, 'default_model': 'gpt-6.2-sol',
             'default_effort': 'low', 'profiles': ['read-only'],
             'capabilities': {'read-only': 'supported'}}}}
         self.host = HostContext(load_config(host_config=self.policy, role='consultation', profile='read-only'),
@@ -295,10 +299,10 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual(read_assignment_file(assignment), 'a' * (1024 * 1024))
 
     def test_file_assignment_keeps_outer_selectors(self):
-        request = parse_request('codex gpt-6.1-sol low --task new', 'brief [')
+        request = parse_request('codex gpt-6.2-sol low --task new', 'brief [')
         self.assertEqual(request.assignment, 'brief [')
         self.assertEqual(request.task_selector, 'new')
-        self.assertEqual(request.agent_groups[0].model, 'gpt-6.1-sol')
+        self.assertEqual(request.agent_groups[0].model, 'gpt-6.2-sol')
         self.assertEqual(request.agent_groups[0].effort, 'low')
         with self.assertRaisesRegex(ValueError, 'conflicts'):
             parse_request('codex [inline]', 'file')
@@ -315,7 +319,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         from unittest.mock import patch
         with patch('cross_agent._process') as process:
             with self.assertRaisesRegex(ValueError, 'duplicate recipient'):
-                dispatch(parse_request('codex sol low codex gpt-6.1-sol low [read]'), self.host)
+                dispatch(parse_request('codex sol low codex gpt-6.2-sol low [read]'), self.host)
             process.assert_not_called()
         self.assertFalse((self.root / 'registry').exists())
 
@@ -353,6 +357,127 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
             result=dispatch(parse_request('codex [domain]'),fresh)
         self.assertEqual(result.results[0]['status'],'FAILED')
         self.assertTrue(Path(result.results[0]['artifacts']['stdout']).is_file())
+
+    def test_owner_validate_failure_keeps_output_stage_and_reason(self):
+        from unittest.mock import patch
+        from cross_agent_protocol import ProtocolError
+        binding={'owner_id':'fixture.owner','adapter_id':'fixture', 'contract_version':1,
+                 'protocol_version':1, 'capabilities':['prepare','validate','intake']}
+        def call(binding,stage,host,payload,**kwargs):
+            if stage=='prepare':
+                return {'accepted':True,'context':'rules'}
+            error=ProtocolError('Owner adapter failed: validate: missing Verdict')
+            error.stage,error.owner_error='validate','missing Verdict'
+            raise error
+        with patch('cross_agent.adapter_call',side_effect=call):
+            result=dispatch(parse_request('codex [domain]'),replace(self.host,integration=binding)).results[0]
+        self.assertEqual(result['status'],'FAILED')
+        self.assertEqual(result['owner_stage'],'validate')
+        self.assertEqual(result['owner_error'],'missing Verdict')
+        self.assertIn('missing Verdict',result['reason'])
+        self.assertEqual(result['output'],'done')
+        self.assertIn('missing Verdict',Path(result['artifacts']['log']).read_text())
+        saved=json.loads(Path(result['artifacts']['result']).read_text())
+        self.assertEqual(saved['owner_stage'],'validate')
+        def rejecting(binding,stage,host,payload,**kwargs):
+            return {'accepted':True,'context':'rules'} if stage=='prepare' else {'accepted':False,'reason':'summary and findings disagree'}
+        fresh=replace(self.host,task_context=replace(self.host.task_context,registry_path=str(self.root/'second')),
+                      integration=binding)
+        with patch('cross_agent.adapter_call',side_effect=rejecting):
+            rejected=dispatch(parse_request('codex [domain]'),fresh).results[0]
+        self.assertEqual((rejected['status'],rejected['owner_stage']),('FAILED','validate'))
+        self.assertEqual(rejected['owner_error'],'summary and findings disagree')
+        self.assertIn('summary and findings disagree',rejected['reason'])
+        registry=json.loads((self.root/'second'/'registry.json').read_text())
+        self.assertEqual([run['reason'] for s in registry['sessions'].values() for run in s['runs']],['OWNER_REFUSED'])
+        from cross_agent_protocol import AdapterPayload
+        quiet=AdapterPayload({'accepted':False});quiet.stderr='cause only on stderr'
+        def silent(binding,stage,host,payload,**kwargs):
+            return {'accepted':True,'context':'rules'} if stage=='prepare' else quiet
+        third=replace(self.host,task_context=replace(self.host.task_context,registry_path=str(self.root/'third')),
+                      integration=binding)
+        with patch('cross_agent.adapter_call',side_effect=silent):
+            stderr_only=dispatch(parse_request('codex [domain]'),third).results[0]
+        self.assertEqual(stderr_only['owner_error'],'cause only on stderr')
+
+    def test_implicit_review_reads_the_previous_report_of_the_run_its_target_check_used(self):
+        first=replace(self.host,target_identity={'tree':'a'})
+        old=dispatch(parse_request('codex [first REPORT_A]'),first).results[0]
+        self.assertEqual(old['status'],'COMPLETED')
+        # B never reached the provider (timeout before a thread started), so it does not stand for the session.
+        other=dispatch(parse_request('codex --session '+old['session_id']+' [SLEEP second REPORT_B]'),
+                       replace(first,target_identity={'tree':'b'},timeout_seconds=.5)).results[0]
+        self.assertEqual(other['status'],'FAILED')
+        third=dispatch(parse_request('codex [third]'),first).results[0]
+        self.assertEqual(third['selection_reason'],'RESUME')
+        brief=Path(third['artifacts']['brief']).read_text()
+        self.assertIn('Fresh round identity delta:\n{}',brief)
+        previous=brief[brief.index('Previous output'):]
+        self.assertIn('REPORT_A',previous)
+        self.assertNotIn('REPORT_B',previous)
+
+    def test_owner_adapter_keeps_the_parsed_selector_after_a_target_change(self):
+        from unittest.mock import patch
+        from copy import deepcopy
+        seen=[]
+        def call(binding,stage,host,payload,**kwargs):
+            seen.append((stage,deepcopy(host['task_selection'])))
+            return {'accepted':True,'context':'rules'} if stage=='prepare' else {'accepted':True}
+        first=replace(self.host,integration=self.BINDING,target_identity={'tree':'a'})
+        with patch('cross_agent.adapter_call',side_effect=call):
+            old=dispatch(parse_request('codex [domain]'),first).results[0]
+            seen.clear()
+            new=dispatch(parse_request('codex [domain]'),replace(first,target_identity={'tree':'b'})).results[0]
+        self.assertIn('continuation_skipped',new)
+        self.assertNotEqual(new['task_id'],old['task_id'])
+        self.assertEqual([stage for stage,_ in seen],['prepare','validate','intake'])
+        self.assertTrue(all(row['task_selector'] is None for _,row in seen),seen)
+
+    def test_owner_intake_refusal_keeps_stage_and_masks_request_secrets(self):
+        from unittest.mock import patch
+        host=replace(self.host,integration=self.BINDING,owner_context={'api_token':'ctx-intake-secret'})
+        def call(binding,stage,host,payload,**kwargs):
+            if stage=='intake':
+                return {'accepted':False,'reason':'refused ctx-intake-secret'}
+            return {'accepted':True,'context':'rules'} if stage=='prepare' else {'accepted':True}
+        with patch('cross_agent.adapter_call',side_effect=call):
+            result=dispatch(parse_request('codex [domain]'),host).results[0]
+        self.assertEqual((result['status'],result['owner_stage']),('FAILED','intake'))
+        self.assertEqual(result['owner_error'],'refused ***')
+        self.assertEqual(result['output'],'done')
+        self.assertNotIn('ctx-intake-secret',Path(result['artifacts']['log']).read_text())
+
+    def test_real_adapter_refusal_on_stderr_reaches_result_log_and_registry(self):
+        import sys
+        adapter=self.root/'adapter.py'
+        adapter.write_text('import json, sys\n'
+            'stage = sys.argv[2]\n'
+            'request = json.load(sys.stdin)\n'
+            'keys = ("schema_version", "protocol_version", "owner_id", "adapter_id", "contract_version", "stage")\n'
+            'payload = {"accepted": True, "context": "rules"} if stage == "prepare" else {"accepted": True}\n'
+            'if stage == "intake":\n'
+            '    payload = {"accepted": False}\n'
+            '    sys.stderr.write("intake cause with " + request["owner_context"]["api_token"])\n'
+            'print(json.dumps(dict({k: request[k] for k in keys}, payload=payload)))\n')
+        binding=dict(self.BINDING,installed_root=str(self.root),entrypoint=str(adapter),interpreter=sys.executable)
+        host=replace(self.host,integration=binding,owner_context={'api_token':'real-adapter-secret'})
+        result=dispatch(parse_request('codex [domain]'),host).results[0]
+        self.assertEqual((result['status'],result['owner_stage']),('FAILED','intake'))
+        self.assertEqual(result['owner_error'],'intake cause with ***')
+        self.assertEqual(result['output'],'done')
+        for name in ('result','log'):
+            text=Path(result['artifacts'][name]).read_text()
+            self.assertNotIn('real-adapter-secret',text,name)
+            self.assertIn('intake cause with ***',text,name)
+
+    def test_reviewer_failure_has_no_owner_stage(self):
+        from unittest.mock import patch
+        binding={'owner_id':'fixture.owner','adapter_id':'fixture', 'contract_version':1,
+                 'protocol_version':1, 'capabilities':['prepare','validate','intake']}
+        with patch('cross_agent.adapter_call',return_value={'accepted':True,'context':'rules'}):
+            result=dispatch(parse_request('codex [SLEEP]'),replace(self.host,integration=binding,timeout_seconds=.5)).results[0]
+        self.assertEqual(result['status'],'FAILED')
+        self.assertNotIn('owner_stage',result)
 
     def test_installed_resource_in_generic_brief(self):
         installed=self.root/'installed';installed.mkdir()
@@ -515,7 +640,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
                     self.assertEqual(result.results[0]['status'], 'CANCELLED')
                 entry = result.results[0]
                 if status == 'COMPLETED':
-                    self.assertEqual(entry['actual_model'], 'gpt-6.1-sol')
+                    self.assertEqual(entry['actual_model'], 'gpt-6.2-sol')
                     self.assertEqual(entry['status'], 'FAILED')
                 else:
                     self.assertIn('partial cancellation', Path(entry['artifacts']['stdout']).read_text())
@@ -574,11 +699,11 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
                    "day.mkdir(parents=True,exist_ok=True)\n"
                    "with open(day/('rollout-2026-11-03T00-00-00-'+sid+'.jsonl'),'a') as f:\n"
                    " f.write(json.dumps({'type':'session_meta','payload':{'id':sid}})+'\\n')\n"
-                   " f.write(json.dumps({'type':'turn_context','payload':{'model':'gpt-6.1-sol','effort':'low'}})+'\\n')")
+                   " f.write(json.dumps({'type':'turn_context','payload':{'model':'gpt-6.2-sol','effort':'low'}})+'\\n')")
         fixture.write_text(text.replace(old, rollout))
         first = dispatch(parse_request('codex [read]'), self.host).results[0]
         self.assertEqual(first['status'], 'COMPLETED')
-        self.assertEqual(first['actual_model'], 'gpt-6.1-sol')
+        self.assertEqual(first['actual_model'], 'gpt-6.2-sol')
         self.assertEqual(first['observed_identity']['model_basis'], 'provider-rollout')
         second = dispatch(parse_request('codex [read]'), self.host).results[0]
         self.assertEqual(second['status'], 'COMPLETED')
@@ -593,7 +718,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         rollout = ("day=Path(os.environ['HOME'])/'.codex'/'sessions'/'2026'/'11'/'03'\n"
                    "day.mkdir(parents=True,exist_ok=True)\n"
                    "with open(day/('rollout-2026-11-03T00-00-00-'+sid+'.jsonl'),'a') as f:\n"
-                   " f.write(json.dumps({'type':'turn_context','payload':{'model':'gpt-6.1-sol','effort':'low'}})+'\\n')\n"
+                   " f.write(json.dumps({'type':'turn_context','payload':{'model':'gpt-6.2-sol','effort':'low'}})+'\\n')\n"
                    + extra_line)
         fixture.write_text(text.replace(old, rollout))
 
@@ -796,7 +921,7 @@ print(json.dumps({'session_id':sid,'model':'claude-opus-5-5','effort':'low','res
     def writer_host(self, profile, policy=None):
         import cli_transport as transport
         config = {'schema_version': 1, 'agents': {'codex': {
-            'models': {'gpt-6.1-sol': ['low']}, 'default_model': 'gpt-6.1-sol',
+            'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol',
             'default_effort': 'low', 'profiles': ['read-only', 'no-network', 'full'],
             'capabilities': {'read-only': 'supported', 'no-network': 'supported', 'full': 'supported'}}}}
         pol = None
@@ -858,7 +983,7 @@ print(json.dumps({'session_id':sid,'model':'claude-opus-5-5','effort':'low','res
 
     def test_default_recipients_skip_unsupported_families(self):
         config = {'schema_version': 1, 'agents': {
-            'codex': {'models': {'gpt-6.1-sol': ['low']}, 'default_model': 'gpt-6.1-sol',
+            'codex': {'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol',
                       'default_effort': 'low', 'profiles': ['read-only'],
                       'capabilities': {'read-only': 'supported'}},
             'antigravity': {'models': {'gemini-4-argon': ['low']}, 'default_model': 'gemini-4-argon',
