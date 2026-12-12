@@ -57,7 +57,8 @@ def adapter_stderr(text, secrets=()):
     # unicode-escaped form too.
     forms = {form for v in values for form in (v, v.replace('\r\n', '\n').replace('\r', '\n'),
                                                 json.dumps(v)[1:-1], json.dumps(v, ensure_ascii=False)[1:-1],
-                                                repr(v)[1:-1], v.encode('unicode_escape').decode('ascii'))}
+                                                repr(v)[1:-1], ascii(v)[1:-1],
+                                                v.encode('unicode_escape').decode('ascii'))}
     # Find every match in the original text and replace the merged ranges, so values that
     # contain or overlap each other all disappear.
     # A lookahead finds overlapping repeats of one value too.
@@ -195,8 +196,12 @@ def adapter_call(binding, stage, host, payload, *, timeout=30):
             stderr = stderr.decode('utf-8', 'replace')
         raise _adapter_error('Owner adapter failed: ' + stage, stage, stderr, tuple(secret_values(request))) from exc
     if process.returncode or not isinstance(response, dict):
-        raise _adapter_error('Owner adapter rejected: ' + stage, stage, process.stderr,
-                             tuple(secret_values(request)))
+        text = process.stderr
+        if not (text or '').strip() and isinstance(response, dict) and isinstance(response.get('payload'), dict):
+            # No stderr: a structured reason in a readable envelope still explains the refusal.
+            reason = response['payload'].get('reason')
+            text = reason if isinstance(reason, str) else text
+        raise _adapter_error('Owner adapter rejected: ' + stage, stage, text, tuple(secret_values(request)))
     expected = {'schema_version': 1, 'protocol_version': 1,
                 'owner_id': binding['owner_id'], 'adapter_id': binding['adapter_id'],
                 'contract_version': binding['contract_version'], 'stage': stage}

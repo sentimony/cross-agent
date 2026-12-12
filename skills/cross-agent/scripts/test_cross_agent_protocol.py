@@ -111,6 +111,19 @@ class AdapterIOTests(unittest.TestCase):
             with self.assertRaises(ProtocolError) as caught:
                 adapter_call(binding, 'validate', {'owner_context': {'password': 'ab"cd\nsecond'}}, {})
             self.assertEqual(caught.exception.owner_error, "repr {'password': '***'} end")
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("ascii " + ascii("\\u00e9\'\\"value") + " end")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'password': 'é\'"value'}}, {})
+            self.assertEqual(caught.exception.owner_error, 'ascii \'***\' end')
+            body = ('import json, sys\n'
+                    'request = json.load(sys.stdin)\n'
+                    'keys = ("schema_version", "protocol_version", "owner_id", "adapter_id", "contract_version", "stage")\n'
+                    'print(json.dumps(dict({k: request[k] for k in keys}, payload={"accepted": False, "reason": "structured cause"})))\n'
+                    'sys.exit(1)\n')
+            binding = self._adapter(root, body)
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {}, {})
+            self.assertEqual(caught.exception.owner_error, 'structured cause')
 
     def test_valid_refusal_keeps_the_adapter_stderr_beside_the_payload(self):
         import tempfile
