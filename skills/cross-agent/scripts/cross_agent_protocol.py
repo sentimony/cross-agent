@@ -53,7 +53,9 @@ def adapter_stderr(text, secrets=()):
     values += [s for s in secrets if len(s) >= 4]
     # The child's text mode turned CRLF and CR into LF, so a multi-line secret is also matched in
     # that form. Mask before the control characters are replaced.
-    forms = {form for v in values for form in (v, v.replace('\r\n', '\n').replace('\r', '\n'))}
+    # The request reaches the adapter as JSON, so an adapter may echo the escaped form too.
+    forms = {form for v in values for form in (v, v.replace('\r\n', '\n').replace('\r', '\n'),
+                                                json.dumps(v)[1:-1])}
     # Find every match in the original text and replace the merged ranges, so values that
     # contain or overlap each other all disappear.
     # A lookahead finds overlapping repeats of one value too.

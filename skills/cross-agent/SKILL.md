@@ -138,7 +138,8 @@ The host owns permissions, task classification, installed sources and session id
    under "Result JSON" in [protocol.md](protocol.md).
    When the owner adapter refuses a finished report, the result is `FAILED` with
    `owner_stage` (`validate` or `intake`), the reviewer's `output` kept, and the adapter's
-   cut stderr in `owner_error` and `run.log`; without `owner_stage` the child itself failed.
+   cut stderr in `owner_error` and `run.log`; a `FAILED` result without `owner_stage` is not that refusal (the child failed;
+   read `reason`).
    Each result records `profile`, `granted` (what the launcher's flags allow, not what the
    child did) and `actions_observed: null`.
    For `BLOCKED` caused by `INCOMPATIBLE_SESSION` and for `FAILED` caused by `TIMEOUT`, transfer

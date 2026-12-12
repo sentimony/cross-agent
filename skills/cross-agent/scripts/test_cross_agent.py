@@ -446,9 +446,10 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual((result['status'],result['owner_stage']),('FAILED','intake'))
         self.assertEqual(result['owner_error'],'intake cause with ***')
         self.assertEqual(result['output'],'done')
-        saved=Path(result['artifacts']['result']).read_text()+Path(result['artifacts']['log']).read_text()
-        self.assertNotIn('real-adapter-secret',saved)
-        self.assertIn('intake cause with ***',saved)
+        for name in ('result','log'):
+            text=Path(result['artifacts'][name]).read_text()
+            self.assertNotIn('real-adapter-secret',text,name)
+            self.assertIn('intake cause with ***',text,name)
 
     def test_reviewer_failure_has_no_owner_stage(self):
         from unittest.mock import patch
