@@ -32,7 +32,7 @@ class RelocationTests(unittest.TestCase):
     def test_provider_task_and_artifact_identity_survive_installation_move(self):
         old, new = self.state_at('old-install'), self.state_at('new-install')
         registry = str(self.root / 'registry')
-        agent = AgentChoice('codex', 'gpt-6.1-sol', 'low', 'consultation', 'read-only', False)
+        agent = AgentChoice('codex', 'gpt-6.2-sol', 'low', 'consultation', 'read-only', False)
         old_context = old.TaskContext(registry, 'fixture/repo', 'same-conversation')
         decision = old.select_session(Request('consult'), old_context, agent, 'consultation', 'read-only')
         artifacts = str(self.root / 'existing-artifacts')
@@ -59,7 +59,7 @@ class RelocationTests(unittest.TestCase):
         original = '{"schema_version":99,"opaque":"retain legacy data"}\n'
         path.write_text(original)
         path.chmod(0o600)
-        agent = AgentChoice('codex', 'gpt-6.1-sol', 'low', 'consultation', 'read-only', False)
+        agent = AgentChoice('codex', 'gpt-6.2-sol', 'low', 'consultation', 'read-only', False)
         with self.assertRaisesRegex(state.StateError, 'CORRUPT_REGISTRY'):
             state.select_session(Request('follow up'),
                 state.TaskContext(str(registry), 'fixture/repo', 'conversation'),

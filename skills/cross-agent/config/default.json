@@ -14,22 +14,24 @@
     },
     "codex": {
       "models": {
+        "gpt-6.2-sol": ["low", "medium", "high"],
         "gpt-6.1-sol": ["low", "medium", "high"],
         "gpt-6.1-terra": ["low", "medium", "high"]
       },
       "subagent_models": ["gpt-6.1-terra", "gpt-6.1-lune"],
-      "default_model": "gpt-6.1-sol",
+      "default_model": "gpt-6.2-sol",
       "default_effort": "medium",
       "profiles": ["read-only", "no-network", "full"],
       "capabilities": {"read-only": "supported", "no-network": "supported", "full": "supported"}
     },
     "antigravity": {
       "models": {
+        "gemini-4-carbon": ["low", "medium", "high"],
         "gemini-4-argon": ["low", "medium", "high"],
         "gemini-3.8-flash": ["low", "medium", "high"]
       },
       "subagent_models": ["gemini-3.8-flash"],
-      "default_model": "gemini-4-argon",
+      "default_model": "gemini-4-carbon",
       "default_effort": "medium",
       "profiles": ["read-only", "no-network", "full"],
       "capabilities": {"read-only": "requires-live-probe", "no-network": "requires-live-probe",

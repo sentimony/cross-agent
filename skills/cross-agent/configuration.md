@@ -127,10 +127,10 @@ omitted. It is an owner-attested default, not live probe evidence:
 
 1. `claude-code`: `claude-opus-5-5` (default) and `claude-sonnet-5-5`, efforts `low`,
    `medium`, `high`, default `medium`; subagents `claude-sonnet-5-5` and `claude-haiku-5-5`.
-2. `codex`: `gpt-6.1-sol` (default) and `gpt-6.1-terra`, the same efforts; subagents
-   `gpt-6.1-terra` and `gpt-6.1-lune`.
-3. `antigravity`: `gemini-4-argon` (default) and `gemini-3.8-flash`, the same efforts;
-   subagent `gemini-3.8-flash`. Every profile is `requires-live-probe`, so the family is
+2. `codex`: `gpt-6.2-sol` (default), `gpt-6.1-sol` and `gpt-6.1-terra`, the same efforts;
+   subagents `gpt-6.1-terra` and `gpt-6.1-lune`.
+3. `antigravity`: `gemini-4-carbon` (default), `gemini-4-argon` and `gemini-3.8-flash`, the
+   same efforts; subagent `gemini-3.8-flash`. Every profile is `requires-live-probe`, so the family is
    skipped when no agent is named and unavailable when requested.
 4. Profiles `read-only`, `no-network` and `full` are `supported` for Claude Code and Codex on
    the owner's attestation. `no-network` needs a host `policy` (see
@@ -141,6 +141,24 @@ An explicit `--config` replaces the default entirely; it is not layered on top. 
 `load_config` library function stays pure: it never reads the default itself. A host
 that wants the default as a ceiling passes it as `user_config` and its own policy as a
 narrowing layer.
+
+To allow one model the default lacks, copy the bundled default to a private file, add the
+model under its family's `models` with the efforts you verified, and pass that file as
+`--config` on every dry run and run:
+
+```text
+cp <skill-dir>/config/default.json /path/to/agents.json
+# in /path/to/agents.json, under agents.codex.models, add one line:
+#   "gpt-6.3-sol": ["low", "medium", "high"],
+python3 <skill-dir>/scripts/cross_agent.py run --dry-run --config /path/to/agents.json \
+  --repo <repo> --assignment-file /path/to/brief.txt 'codex gpt-6.3-sol medium'
+```
+
+Keep the rest of the file as copied (defaults, `profiles`, `capabilities`,
+`subagent_models`); a model missing from `models` is refused with
+`unknown or unauthorized model/effort: <family> <model> <effort> ...`, which names where
+to allow it (`config/default.json` or `--config`). Layered `--config` that only adds a
+model is not offered.
 
 ## Explicit sources and restrictions
 

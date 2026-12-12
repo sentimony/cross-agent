@@ -136,11 +136,19 @@ def format_rows(rows):
         r['result_path'] or '-') for r in rows)
 
 
+def _target_note(changed):
+    return {'target_changed': True, 'previous_task': changed['task_id'],
+            'previous_session_id': changed['session_id'], 'earlier_runs': changed['earlier_runs'],
+            'continue_with': '--session ' + changed['session_id']}
+
+
 def _preview_session(entry, request, group, host, agent, carry):
     """Add the read-only session selection to a dry-run recipient. carry holds the shared
     registry copy and the task pinned for the next recipients, as the real run pins it after
     its first one."""
     single = replace(request, agent_groups=(group,))
+    if carry.get('new_task'):
+        single = replace(single, task_selector='new')
     if carry.get('task'):
         single = replace(single, task_selector=carry['task'])
     try:
@@ -153,12 +161,16 @@ def _preview_session(entry, request, group, host, agent, carry):
         return
     if decision.status != 'READY':
         entry['session'] = {'action': 'blocked', 'reason': decision.reason}
+        if decision.detail:
+            entry['session']['detail'] = decision.detail
         return
     entry['session'] = {'action': 'resume' if decision.resume else 'new', 'reason': decision.reason,
                         'task': 'new' if new_task else decision.task_id,
                         'session_id': None if not decision.resume else decision.session_id,
                         'cli_session_id': decision.cli_session_id if decision.resume else None,
                         'earlier_runs': runs}
+    if carry.get('changed'):
+        entry['session'].update(_target_note(carry['changed']))
     carry.setdefault('task', decision.task_id)
 
 
@@ -171,6 +183,22 @@ def dry_run(request, host):
     recipients = []
     resolved = []
     carry = {}
+    # The same rule as dispatch: a review of a changed target starts a new task, for every
+    # recipient, when any recipient's session would resume a run with another target.
+    for group in groups:
+        try:
+            agent = resolve_agents(replace(request, agent_groups=(group,)), host.config, host.host_family)[0]
+        except (ValueError, UnavailableError):
+            continue
+        try:
+            core.preflight_profile(agent, host)
+        except (transport.CrossReviewError, UnavailableError):
+            continue  # unavailable: it launches nothing and must not move the others to a new task
+        changed = state_store.changed_review_target(replace(request, agent_groups=(group,)),
+                                                    host.task_context, agent, host.target_identity)
+        if changed:
+            carry['changed'], carry['new_task'] = changed, True
+            break
     for group in groups:
         entry = {'family': group.family}
         try:
@@ -180,12 +208,18 @@ def dry_run(request, host):
                          granted=profile_grants(agent.family, agent.profile))
             # The same non-mutating policy check that a real launch runs before any process.
             context = transport.ProfileContext('dry-run', 'dry-run', agent.role, agent.profile, host.policy)
-            transport._profile_policy(agent.family, host.workspace, agent.profile, context)
+            core.preflight_profile(agent, host)
         except (ValueError, transport.CrossReviewError) as exc:
             entry.update(available=False, reason=getattr(exc, 'message', None) or str(exc))
         else:
             entry['available'] = True
             _preview_session(entry, request, group, host, agent, carry)
+            if entry.get('session', {}).get('action') == 'resume':
+                # A resumed run needs the policy's resume evidence too.
+                try:
+                    transport._profile_policy(agent.family, host.workspace, agent.profile, context, resume=True)
+                except transport.CrossReviewError as exc:
+                    entry.update(available=False, reason=getattr(exc, 'message', None) or str(exc))
         recipients.append(entry)
     reject_duplicate_recipients(resolved)
     warnings = []
@@ -439,7 +473,20 @@ def _load_host_document(args, create_state):
     return raw
 
 
-def load_host(args, need_identity=True, create_state=False):
+def _require_codex_recipients(host, args, error):
+    """Without a git target identity only Codex recipients may run: any other recipient keeps
+    the original refusal."""
+    request = _request(args)
+    for group in request.agent_groups or default_groups(host.config, host.host_family):
+        try:
+            agent = resolve_agents(replace(request, agent_groups=(group,)), host.config, host.host_family)[0]
+        except (ValueError, UnavailableError):
+            continue
+        if agent.family != 'codex':
+            raise error
+
+
+def load_host(args, need_identity=True, create_state=False, outside_git_ok=False):
     raw = _load_host_document(args, create_state)
     task = TaskContext(**raw.pop('task_context'))
     role, profile = effective_role_profile(raw.pop('role'), raw.pop('profile', None), args.mode)
@@ -454,14 +501,19 @@ def load_host(args, need_identity=True, create_state=False):
             or any(not isinstance(p, str) or not os.path.isabs(p) for p in roots)):
         raise Blocked('required_roots must be a list of absolute path strings')
     raw['required_roots'] = tuple(roots)
+    outside_git = None
     if 'target_identity' not in raw:
-        if need_identity:
+        try:
             raw['target_identity'] = git_target_identity(raw['workspace'])
-        else:
-            try:
-                raw['target_identity'] = git_target_identity(raw['workspace'])
-            except ValueError:
-                raw['target_identity'] = {}
+        except ValueError as exc:
+            # A workspace outside any git work tree has no target identity. Only Codex recipients
+            # may run there (full, or UNAVAILABLE with the advice for the other profiles); a
+            # repository without a commit still blocks a run that needs the identity.
+            if need_identity and (not outside_git_ok
+                                  or transport.has_git_work_tree(Path(raw['workspace']))):
+                raise
+            raw['target_identity'] = {}
+            outside_git = exc if need_identity else None
     if getattr(args, 'kind', None):
         raw['assignment_kind'] = args.kind
     if getattr(args, 'patch_base', None) is not None:
@@ -469,6 +521,8 @@ def load_host(args, need_identity=True, create_state=False):
     host = core.HostContext(config=load_config(host_config=args.config or str(core.DEFAULT_CONFIG),
                                                role=role, profile=profile),
                             task_context=task, **raw)
+    if outside_git is not None:
+        _require_codex_recipients(host, args, outside_git)
     label = getattr(args, 'label', None)
     if label is not None:
         state_store.check_label(label)
@@ -477,6 +531,16 @@ def load_host(args, need_identity=True, create_state=False):
 
 
 def _request(args, require=True):
+    # Parse once: --assignment-file - reads stdin, which a second parse would find empty.
+    cached = getattr(args, '_parsed_request', None)
+    if cached is not None:
+        return cached
+    request = _parse_args_request(args)
+    args._parsed_request = request
+    return request
+
+
+def _parse_args_request(args):
     assignment = None
     if args.assignment_file is not None:
         assignment = core.read_assignment_file(args.assignment_file)
@@ -499,7 +563,7 @@ def _run(args):
     if args.status:
         _emit(core.status(load_host(args, need_identity=False)), ensure_ascii=False, indent=1)
         return 0
-    host = load_host(args, create_state=not args.dry_run)
+    host = load_host(args, create_state=not args.dry_run, outside_git_ok=not args.adopt_cli_session)
     request = _request(args)
     if args.adopt_cli_session:
         session_id = core.adopt(host, request, args.adopt_cli_session)

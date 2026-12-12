@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.19 - 2026-12-12
+
+1. `cross-agent` 0.0.19: the bundled default uses `gpt-6.2-sol` for Codex and
+   `gemini-4-carbon` for Antigravity. Issue skills-aiassist#329.
+2. `cross-agent` 0.0.19 also names the model and the place to allow it when a model is
+   refused, reports wrong-typed host policy evidence as `invalid_fields`, names the fields
+   behind `INCOMPATIBLE_SESSION` and the owner of `PROVIDER_SESSION_OWNED`, and keeps the
+   owner adapter's refusal reason in the result. Issues skills-aiassist#329, #305, #306, #313.
+   A review of a changed target that would continue a session of the earlier target starts a
+   new task unless `--session` continues the old one or the host JSON names a `canonical_issue`
+   (#196); a Codex `full` run may use a workspace outside git and `SKILL.md` names the
+   execution host file (#350).
+3. The three platform manifests carry `0.0.19`.
+
 ## 0.0.18 - 2026-12-08
 
 1. `cross-agent` 0.0.18 can return a verified-base Git patch from an execution run in a

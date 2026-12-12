@@ -45,7 +45,7 @@ if 'DIRTY_SUBMODULE' in brief:
     Path('submodule/new.txt').write_text('not part of the outer patch')
 sid = str(uuid.uuid4())
 print(json.dumps({'type': 'thread.started', 'thread_id': sid}), flush=True)
-print(json.dumps({'type': 'session_meta', 'payload': {'model': 'gpt-6.1-sol', 'reasoning_effort': 'low'}}), flush=True)
+print(json.dumps({'type': 'session_meta', 'payload': {'model': 'gpt-6.2-sol', 'reasoning_effort': 'low'}}), flush=True)
 answer = {'schema_version': 1, 'status': 'COMPLETED', 'output': ' '.join(args)}
 if 'PATCH_HANDOFF' in brief:
     Path('partial.txt').write_text('partial changes')
@@ -322,7 +322,7 @@ class RunTests(CliFixture):
         self.assertTrue(doc['dry_run'])
         recipient = doc['recipients'][0]
         self.assertEqual((recipient['family'], recipient['model'], recipient['effort'], recipient['profile'],
-                          recipient['available']), ('codex', 'gpt-6.1-sol', 'low', 'full', True))
+                          recipient['available']), ('codex', 'gpt-6.2-sol', 'low', 'full', True))
         self.assertEqual(recipient['granted']['network'], 'allowed')
         self.assertFalse((self.state() / 'registry').exists())
         self.assertFalse((self.state() / 'artifacts').exists())
@@ -368,6 +368,192 @@ class RunTests(CliFixture):
         self.assertEqual((second['action'], second['reason'], second['task']),
                          ('new', 'CHANGED_EFFORT', 'new'))
         self.assertFalse((self.state() / 'registry').exists())
+
+    def commit_again(self):
+        subprocess.run([GIT, '-C', str(self.repo), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                        'commit', '--allow-empty', '-m', 'next target'], check=True, capture_output=True)
+
+    def test_review_of_a_changed_target_starts_a_new_task_unless_continued_explicitly(self):
+        args = ('--mode', 'read-only', *self.brief(), 'codex sol low')
+        result, first = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        old = first['results'][0]
+        result, same = self.run_cli('run', '--dry-run', *args)
+        self.assertEqual(same['recipients'][0]['session']['action'], 'resume')
+        self.assertNotIn('target_changed', same['recipients'][0]['session'])
+        self.commit_again()
+        result, doc = self.run_cli('run', '--dry-run', *args)
+        session = doc['recipients'][0]['session']
+        self.assertEqual((session['action'], session['task'], session['target_changed']),
+                         ('new', 'new', True))
+        self.assertEqual((session['previous_session_id'], session['previous_task'], session['earlier_runs']),
+                         (old['session_id'], old['task_id'], 1))
+        self.assertEqual(session['continue_with'], '--session ' + old['session_id'])
+        result, doc = self.run_cli('run', '--dry-run', '--session', old['session_id'], *args)
+        session = doc['recipients'][0]['session']
+        self.assertEqual((session['action'], session['session_id']), ('resume', old['session_id']))
+        self.assertNotIn('target_changed', session)
+        result, second = self.run_cli('run', *args)
+        entry = second['results'][0]
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotEqual(entry['task_id'], old['task_id'])
+        self.assertNotEqual(entry['session_id'], old['session_id'])
+        self.assertEqual(entry['continuation_skipped']['session_id'], old['session_id'])
+        self.assertTrue(any('--session ' + old['session_id'] in w for w in second['warnings']))
+        self.commit_again()
+        result, third = self.run_cli('run', '--session', old['session_id'], *args)
+        entry = third['results'][0]
+        # The fake CLI invents a new provider session per call, so the resumed run itself fails.
+        self.assertEqual((entry['session_id'], entry['task_id']), (old['session_id'], old['task_id']))
+        self.assertNotIn('continuation_skipped', entry)
+        self.assertEqual(entry['selection_reason'], 'RESUME')
+
+    def test_dry_run_applies_a_changed_target_found_at_a_later_recipient_to_all(self):
+        args = ('--mode', 'read-only', *self.brief())
+        result, first = self.run_cli('run', *args, 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.commit_again()
+        result, doc = self.run_cli('run', '--dry-run', *args, 'codex sol medium codex sol low')
+        sessions = [r['session'] for r in doc['recipients']]
+        self.assertEqual([s['task'] for s in sessions], ['new', 'new'], sessions)
+        self.assertTrue(all(s['target_changed'] for s in sessions), sessions)
+        result, run = self.run_cli('run', *args, 'codex sol medium codex sol low')
+        self.assertEqual(len({r['task_id'] for r in run['results']}), 1)
+        self.assertNotEqual(run['results'][0]['task_id'], first['results'][0]['task_id'])
+
+    def test_a_host_naming_a_canonical_issue_keeps_its_task_after_a_target_change(self):
+        made, _ = self.run_cli('init-host', '--repo', str(self.repo), '--host-family', 'claude-code',
+                               '--conversation-id', 'c', '--role', 'review')
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        path = Path(json.loads(made.stdout)['host_context'])
+        document = json.loads(path.read_text())
+        document['task_context']['canonical_issue'] = 'owner/repo#1'
+        path.write_text(json.dumps(document))
+        args = ('--host-context', str(path), *self.brief(), 'codex sol low')
+        result, first = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.commit_again()
+        result, doc = self.run_cli('run', '--dry-run', *args)
+        session = doc['recipients'][0]['session']
+        self.assertEqual((session['action'], session['task']), ('resume', first['results'][0]['task_id']))
+        self.assertNotIn('target_changed', session)
+
+    def test_run_outside_git_works_for_full_and_is_unavailable_for_other_codex_profiles(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('--skip-git-repo-check', doc['results'][0]['output'])
+        for flags in (('--dry-run',), ()):
+            result, doc = self.run_cli('run', '--repo', str(scratch), '--mode', 'read-only', *flags,
+                                       *self.brief(), 'codex sol low')
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            text = json.dumps(doc)
+            self.assertIn('UNAVAILABLE', text)
+            self.assertIn('git init', text)
+
+    def test_run_outside_git_reads_the_assignment_from_stdin_once(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        for flags in (('--dry-run',), ()):
+            result, doc = self.run_cli('run', '--repo', str(scratch), *flags, '--assignment-file', '-',
+                                       'codex sol low', input='question from stdin')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_adopt_outside_git_stays_blocked(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--adopt-cli-session',
+                                   '00000000-0000-4000-8000-000000000001', 'codex sol low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('not a git work tree with a commit', doc['reason'])
+
+    def test_run_outside_git_stays_blocked_for_a_recipient_that_is_not_codex(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--host-family', 'codex', '--conversation-id', 'c',
+                                   '--mode', 'read-only', '--dry-run', *self.brief(), 'claude opus low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(doc['status'], 'BLOCKED')
+        self.assertIn('not a git work tree with a commit', doc['reason'])
+
+    def test_an_unavailable_recipient_does_not_start_a_new_task(self):
+        args = ('--repo', str(self.repo), '--mode', 'read-only', *self.brief(), 'codex sol low')
+        result, first = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        import shutil
+        shutil.rmtree(self.repo / '.git')  # the workspace is no repository any more
+        result, doc = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE')
+        self.assertNotIn('continuation_skipped', doc['results'][0])
+        self.assertFalse(any('started a new task' in w for w in doc['warnings']), doc['warnings'])
+
+    def test_a_fifo_as_dot_git_does_not_stall_the_work_tree_check(self):
+        from cli_transport import has_git_work_tree
+        fifo = self.root / 'fifo-repo'
+        fifo.mkdir()
+        os.mkfifo(fifo / '.git')
+        self.assertFalse(has_git_work_tree(fifo))
+
+    def test_a_declared_root_outside_the_workspace_makes_claude_unavailable_in_dry_run(self):
+        host = HostContext(load_config(host_config={'schema_version': 1, 'agents': {'claude-code': {
+            'models': {'claude-opus-5-5': ['low']}, 'default_model': 'claude-opus-5-5', 'default_effort': 'low',
+            'profiles': ['read-only'], 'capabilities': {'read-only': 'supported'}}}},
+            role='consultation', profile='read-only'),
+            TaskContext(str(self.root / 'registry'), 'repo', 'c'), 'codex', str(self.repo),
+            str(self.root / 'artifacts'), {}, required_roots=('/somewhere/else',))
+        recipient = cli.dry_run(Request('x', agent_groups=()), host)['recipients'][0]
+        self.assertFalse(recipient['available'], recipient)
+        self.assertIn('cannot read', recipient['reason'])
+
+    def test_a_linked_worktree_without_its_own_head_is_no_work_tree(self):
+        from cli_transport import has_git_work_tree
+        common = self.root / 'common'
+        common.mkdir()
+        (common / 'HEAD').write_text('ref: refs/heads/main\n')
+        linked = self.root / 'linked'
+        linked.mkdir()
+        gitdir = common / 'worktrees' / 'linked'
+        gitdir.mkdir(parents=True)
+        (gitdir / 'commondir').write_text('../..\n')
+        (linked / '.git').write_text('gitdir: ' + str(gitdir) + '\n')
+        self.assertFalse(has_git_work_tree(linked))
+        (gitdir / 'HEAD').write_text('ref: refs/heads/main\n')
+        self.assertTrue(has_git_work_tree(linked))
+
+    def test_a_stale_gitlink_does_not_block_a_full_run_outside_git(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        (scratch / '.git').write_text('gitdir: ' + str(self.root / 'gone') + '\n')
+        result, doc = self.run_cli('run', '--repo', str(scratch), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (self.root / 'backup').mkdir()  # the directory outlived its Git metadata
+        other = self.root / 'scratch-two'
+        other.mkdir()
+        (other / '.git').write_text('gitdir: ' + str(self.root / 'backup') + '\n')
+        result, doc = self.run_cli('run', '--repo', str(other), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_the_git_advice_works_after_a_refused_run(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--mode', 'read-only', *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('git init', json.dumps(doc))
+        for args in (['init'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                                'commit', '--allow-empty', '-m', 'initial']):
+            subprocess.run([GIT, '-C', str(scratch), *args], check=True, capture_output=True)
+        result, doc = self.run_cli('run', '--repo', str(scratch), '--mode', 'read-only', *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_repository_without_a_commit_still_blocks_a_run(self):
+        empty = self.root / 'empty'
+        empty.mkdir()
+        subprocess.run([GIT, '-C', str(empty), 'init'], check=True, capture_output=True)
+        result, doc = self.run_cli('run', '--repo', str(empty), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(doc['status'], 'BLOCKED')
 
     def test_dry_run_reports_a_blocked_selection(self):
         result, doc = self.run_cli('run', '--dry-run', '--task', 'nope', *self.brief(), 'codex sol low')
@@ -594,13 +780,13 @@ class ControlFixture(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
         config = {'schema_version': 1, 'agents': {'codex': {
-            'models': {'gpt-6.1-sol': ['low']}, 'default_model': 'gpt-6.1-sol', 'default_effort': 'low',
+            'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol', 'default_effort': 'low',
             'profiles': ['read-only', 'no-network', 'full'],
             'capabilities': {'read-only': 'supported', 'no-network': 'supported', 'full': 'supported'}}}}
         self.ctx = TaskContext(str(self.root / 'registry'), str(self.root), 'conversation')
         self.host = HostContext(load_config(host_config=config, role='execution', profile='full'),
                                 self.ctx, 'claude', str(self.root), str(self.root / 'artifacts'), {})
-        agent = AgentChoice('codex', 'gpt-6.1-sol', 'low', 'execution', 'full', False)
+        agent = AgentChoice('codex', 'gpt-6.2-sol', 'low', 'execution', 'full', False)
         self.decision = select_session(Request('x'), self.ctx, agent, 'execution', 'full')
         (self.root / 'artifact').mkdir()
 
@@ -718,6 +904,51 @@ class EarlyCancelTests(ControlFixture):
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 
 
+class DryRunOutsideGitTests(ControlFixture):
+    def preview(self, role, profile):
+        config = {'schema_version': 1, 'agents': {'codex': {
+            'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol', 'default_effort': 'low',
+            'profiles': ['read-only', 'full'],
+            'capabilities': {'read-only': 'supported', 'full': 'supported'}}}}
+        host = HostContext(load_config(host_config=config, role=role, profile=profile), self.ctx, 'claude',
+                           str(self.root), str(self.root / 'artifacts'), {})
+        return cli.dry_run(Request('x', agent_groups=()), host)['recipients'][0]
+
+    def test_codex_non_full_profiles_are_unavailable_and_full_stays_available(self):
+        self.assertTrue(self.preview('execution', 'full')['available'])
+        recipient = self.preview('consultation', 'read-only')
+        self.assertFalse(recipient['available'], recipient)
+        self.assertIn('UNAVAILABLE', recipient['reason'])
+        self.assertIn('git init', recipient['reason'])
+        (self.root / '.git').mkdir()
+        self.assertFalse(self.preview('consultation', 'read-only')['available'])  # an empty .git is no repository
+        (self.root / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
+        self.assertTrue(self.preview('consultation', 'read-only')['available'])
+
+
+class DryRunResumeEvidenceTests(ControlFixture):
+    def test_a_resumed_session_needs_the_resume_evidence(self):
+        (self.root / '.git').mkdir(exist_ok=True)
+        (self.root / '.git' / 'HEAD').write_text('ref: refs/heads/main\n')
+        config = {'schema_version': 1, 'agents': {'codex': {
+            'models': {'gpt-6.2-sol': ['low']}, 'default_model': 'gpt-6.2-sol', 'default_effort': 'low',
+            'profiles': ['no-network'], 'capabilities': {'no-network': 'supported'}}}}
+        def preview(resume_evidence):
+            policy = cli.transport.VerifiedProfilePolicy('codex', str(self.root), 'owner attested', resume_evidence,
+                                                     ('read', 'write-workspace'), True, True)
+            host = HostContext(load_config(host_config=config, role='execution', profile='no-network'),
+                               self.ctx, 'claude', str(self.root), str(self.root / 'artifacts'), {},
+                               policy=policy)
+            def resume(entry, *args):
+                entry['session'] = {'action': 'resume'}
+            with patch.object(cli, '_preview_session', resume):
+                return cli.dry_run(Request('x', agent_groups=()), host)['recipients'][0]
+        self.assertTrue(preview('owner attested')['available'])
+        recipient = preview(['not text'])
+        self.assertFalse(recipient['available'], recipient)
+        self.assertIn('resume_evidence', recipient['reason'])
+
+
 class PublishTests(ControlFixture):
     def test_result_appears_only_complete(self):
         import cross_agent
@@ -830,7 +1061,7 @@ class ShowTests(CliFixture):
         shown, _ = self.run_cli('show', str(path))
         self.assertEqual(shown.returncode, 0, shown.stdout + shown.stderr)
         header, _, text = shown.stdout.partition('\n')
-        self.assertTrue(header.startswith('[1/1] COMPLETED codex gpt-6.1-sol low session='), header)
+        self.assertTrue(header.startswith('[1/1] COMPLETED codex gpt-6.2-sol low session='), header)
         self.assertIn('danger-full-access', text)
 
     def test_show_reads_a_result_json_from_status(self):
