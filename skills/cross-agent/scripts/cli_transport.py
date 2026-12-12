@@ -368,7 +368,7 @@ def validate_pass_env(names) -> list:
 
 
 def reviewer_environment(env: Mapping[str, str], reviewer: str = "codex",
-                         pass_env=(), context=None) -> dict:
+                         pass_env=(), context=None, repo=None) -> dict:
     """Return the reviewer child's environment: the allowlist only, depth marker set.
 
     Kept: ENV_ALLOWLIST, LC_* locale variables, variables starting with the agent's
@@ -383,7 +383,8 @@ def reviewer_environment(env: Mapping[str, str], reviewer: str = "codex",
     child[DEPTH_VAR] = env.get(DEPTH_VAR, "1")
     child["CROSS_AGENT_DELEGATED"] = "1"
     if context is not None:
-        _profile_policy(reviewer, context.policy.repo if context.policy else Path.cwd(),
+        # repo is the run's workspace; without it the policy repo, else the current directory.
+        _profile_policy(reviewer, repo or (context.policy.repo if context.policy else Path.cwd()),
                         context.profile, context)
         child.update({"CROSS_AGENT_TASK_ID": context.task_id,
                       "CROSS_AGENT_PARENT_ID": context.parent_id,

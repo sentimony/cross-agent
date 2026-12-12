@@ -799,6 +799,15 @@ class FullAccessProfile(unittest.TestCase):
                                              context=full_context(profile='execution', pol=policy(self.repo)))
         self.assertEqual(env['CROSS_AGENT_PROFILE'], 'no-network')
 
+    def test_read_only_environment_checks_the_run_workspace_not_the_current_directory(self):
+        context = full_context(role='consultation', profile='read-only', pol=None)
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as scratch, patch('os.getcwd', return_value=scratch):
+            with self.assertRaisesRegex(transport.CrossReviewError, 'git repository'):
+                transport.reviewer_environment({'PATH': '/bin'}, 'codex', context=context)
+            self.assertTrue(transport.reviewer_environment({'PATH': '/bin'}, 'codex', context=context,
+                                                           repo=self.repo))
+
     def test_skills_note_for_claude_writer_profiles(self):
         tokens = dict.fromkeys(transport.TOKEN_KEYS, 1)
         for profile, note in (('full', 'not detected'), ('no-network', 'not detected'),

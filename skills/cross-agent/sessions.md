@@ -11,7 +11,9 @@
    inherit the old target's context. To continue the old reviewer session anyway, pass its ID
    as `--session <id>`; `--task <id>` and `--new` also count as an explicit choice and skip the
    rule. The result then has `continuation_skipped` (`task_id`, `session_id`, `earlier_runs` of
-   the skipped session) and a `warnings` line naming the `--session` form.
+   the skipped session) and a `warnings` line naming the `--session` form. A host that names a
+   `canonical_issue` has chosen its task, so the rule leaves that task alone and the run resumes
+   as before.
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID, and `--status` lists

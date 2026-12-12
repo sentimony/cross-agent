@@ -66,7 +66,7 @@ class AdapterIOTests(unittest.TestCase):
                     adapter_call(binding, 'validate', {}, {})
             self.assertNotIn('hunter2-secret-value', str(caught.exception))
             self.assertIn('***', caught.exception.owner_error)
-            self.assertLessEqual(len(caught.exception.owner_error), STDERR_LIMIT + 20)
+            self.assertLessEqual(len(caught.exception.owner_error), STDERR_LIMIT)
             self.assertTrue(caught.exception.owner_error.endswith('(truncated)'))
 
     def test_nested_direct_adapter_call_cannot_spawn(self):

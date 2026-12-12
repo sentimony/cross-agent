@@ -100,7 +100,8 @@ The host owns permissions, task classification, installed sources and session id
    [protocol.md](protocol.md)). `--task new` separates a task (a review of a new target
    starts a new task: pass `--task new`); `--new` refreshes only its session. Explicit
    `--session` has exactly one recipient. A review (role `review` or profile `read-only`) whose
-   target identity differs from the session's previous run starts a new task by itself;
+   target identity differs from the session's previous run starts a new task by itself (not when
+   the host JSON names a `canonical_issue`);
    `--session <id>` continues the earlier reviewer session.
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal

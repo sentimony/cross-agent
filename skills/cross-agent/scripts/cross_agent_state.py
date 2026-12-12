@@ -483,12 +483,14 @@ def preview_session(request, task_context, agent, role, profile, preview=None):
 
 def changed_review_target(request, task_context, agent, target_identity, preview=None):
     """For a review (role review or profile read-only) that would resume a session without an
-    explicit --session, --task or --new: the earlier run's target identity when it differs from
+    explicit --session, --task or --new (a host that names a canonical_issue has chosen the task, so the
+    rule leaves it alone): the earlier run's target identity when it differs from
     target_identity, so the caller starts a new task instead. Returns None when the request
     names its continuation, would not resume, or the target is unchanged or not recorded;
     else a dict with task_id, session_id, earlier_runs and previous_target_identity. Reads a
     lock-free snapshot and writes nothing."""
     if (request.session_selector or request.task_selector or request.new_session
+            or task_context.canonical_issue
             or (agent.role != 'review' and canonical_profile(agent.profile) != 'read-only')):
         return None
     try:

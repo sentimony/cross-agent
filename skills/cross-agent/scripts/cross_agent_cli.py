@@ -147,12 +147,6 @@ def _preview_session(entry, request, group, host, agent, carry):
     registry copy and the task pinned for the next recipients, as the real run pins it after
     its first one."""
     single = replace(request, agent_groups=(group,))
-    if 'changed' not in carry:
-        # The same rule as dispatch: a review of a changed target starts a new task.
-        carry['changed'] = state_store.changed_review_target(single, host.task_context, agent,
-                                                             host.target_identity)
-        if carry['changed']:
-            carry['new_task'] = True
     if carry.get('new_task'):
         single = replace(single, task_selector='new')
     if carry.get('task'):
@@ -189,6 +183,18 @@ def dry_run(request, host):
     recipients = []
     resolved = []
     carry = {}
+    # The same rule as dispatch: a review of a changed target starts a new task, for every
+    # recipient, when any recipient's session would resume a run with another target.
+    for group in groups:
+        try:
+            agent = resolve_agents(replace(request, agent_groups=(group,)), host.config, host.host_family)[0]
+        except (ValueError, UnavailableError):
+            continue
+        changed = state_store.changed_review_target(replace(request, agent_groups=(group,)),
+                                                    host.task_context, agent, host.target_identity)
+        if changed:
+            carry['changed'], carry['new_task'] = changed, True
+            break
     for group in groups:
         entry = {'family': group.family}
         try:
@@ -473,13 +479,15 @@ def load_host(args, need_identity=True, create_state=False):
         raise Blocked('required_roots must be a list of absolute path strings')
     raw['required_roots'] = tuple(roots)
     if 'target_identity' not in raw:
-        if need_identity:
+        try:
             raw['target_identity'] = git_target_identity(raw['workspace'])
-        else:
-            try:
-                raw['target_identity'] = git_target_identity(raw['workspace'])
-            except ValueError:
-                raw['target_identity'] = {}
+        except ValueError:
+            # A workspace outside any git work tree has no target identity: only a Codex full
+            # run may use one (the other profiles answer UNAVAILABLE before launch). A
+            # repository without a commit still blocks a run that needs the identity.
+            if need_identity and transport._find_dot_git(Path(raw['workspace']).resolve()) is not None:
+                raise
+            raw['target_identity'] = {}
     if getattr(args, 'kind', None):
         raw['assignment_kind'] = args.kind
     if getattr(args, 'patch_base', None) is not None:

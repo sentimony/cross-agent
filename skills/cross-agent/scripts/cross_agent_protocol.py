@@ -32,7 +32,8 @@ def adapter_stderr(text):
     for name, value in os.environ.items():
         if len(value) >= 6 and _SECRET_NAME.search(name):
             text = text.replace(value, '***')
-    return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT] + '...(truncated)'
+    marker = '...(truncated)'
+    return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT - len(marker)] + marker
 
 
 def _adapter_error(message, stage, stderr):

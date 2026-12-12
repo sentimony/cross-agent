@@ -693,7 +693,7 @@ def dispatch(request, host_context):
             if agent.family == 'antigravity':
                 transport.check_agy_isolation(env)
             child_env = transport.reviewer_environment(env, agent.family, pass_env=host.pass_env,
-                                                       context=context)
+                                                       context=context, repo=Path(host.workspace))
             entry['status'], entry['reason'] = _process(argv, brief, run, host, child_env)
             cancelled = entry['status'] == 'CANCELLED' or entry['reason'] == 'PROCESS_CLEANUP_UNCONFIRMED'
             # A rejected/failed completion can still have performed authorized

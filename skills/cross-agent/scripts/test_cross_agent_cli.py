@@ -408,6 +408,58 @@ class RunTests(CliFixture):
         self.assertNotIn('continuation_skipped', entry)
         self.assertEqual(entry['selection_reason'], 'RESUME')
 
+    def test_dry_run_applies_a_changed_target_found_at_a_later_recipient_to_all(self):
+        args = ('--mode', 'read-only', *self.brief())
+        result, first = self.run_cli('run', *args, 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.commit_again()
+        result, doc = self.run_cli('run', '--dry-run', *args, 'codex sol medium codex sol low')
+        sessions = [r['session'] for r in doc['recipients']]
+        self.assertEqual([s['task'] for s in sessions], ['new', 'new'], sessions)
+        self.assertTrue(all(s['target_changed'] for s in sessions), sessions)
+        result, run = self.run_cli('run', *args, 'codex sol medium codex sol low')
+        self.assertEqual(len({r['task_id'] for r in run['results']}), 1)
+        self.assertNotEqual(run['results'][0]['task_id'], first['results'][0]['task_id'])
+
+    def test_a_host_naming_a_canonical_issue_keeps_its_task_after_a_target_change(self):
+        made, _ = self.run_cli('init-host', '--repo', str(self.repo), '--host-family', 'claude-code',
+                               '--conversation-id', 'c', '--role', 'review')
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        path = Path(json.loads(made.stdout)['host_context'])
+        document = json.loads(path.read_text())
+        document['task_context']['canonical_issue'] = 'owner/repo#1'
+        path.write_text(json.dumps(document))
+        args = ('--host-context', str(path), *self.brief(), 'codex sol low')
+        result, first = self.run_cli('run', *args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.commit_again()
+        result, doc = self.run_cli('run', '--dry-run', *args)
+        session = doc['recipients'][0]['session']
+        self.assertEqual((session['action'], session['task']), ('resume', first['results'][0]['task_id']))
+        self.assertNotIn('target_changed', session)
+
+    def test_run_outside_git_works_for_full_and_is_unavailable_for_other_codex_profiles(self):
+        scratch = self.root / 'scratch'
+        scratch.mkdir()
+        result, doc = self.run_cli('run', '--repo', str(scratch), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('--skip-git-repo-check', doc['results'][0]['output'])
+        for flags in (('--dry-run',), ()):
+            result, doc = self.run_cli('run', '--repo', str(scratch), '--mode', 'read-only', *flags,
+                                       *self.brief(), 'codex sol low')
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            text = json.dumps(doc)
+            self.assertIn('UNAVAILABLE', text)
+            self.assertIn('git init', text)
+
+    def test_a_repository_without_a_commit_still_blocks_a_run(self):
+        empty = self.root / 'empty'
+        empty.mkdir()
+        subprocess.run([GIT, '-C', str(empty), 'init'], check=True, capture_output=True)
+        result, doc = self.run_cli('run', '--repo', str(empty), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(doc['status'], 'BLOCKED')
+
     def test_dry_run_reports_a_blocked_selection(self):
         result, doc = self.run_cli('run', '--dry-run', '--task', 'nope', *self.brief(), 'codex sol low')
         self.assertEqual(doc['recipients'][0]['session'], {'action': 'blocked', 'reason': 'UNKNOWN_TASK'})

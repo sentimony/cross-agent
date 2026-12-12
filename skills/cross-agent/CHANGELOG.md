@@ -22,7 +22,8 @@
    (skills-aiassist#313).
 6. A review (role `review` or profile `read-only`) whose target identity differs from the
    previous run of the session it would resume starts a new task by default; `--session`,
-   `--task` or `--new` continue as before. `run --dry-run` shows `target_changed`, the previous
+   `--task` or `--new` continue as before, and so does a host JSON that names a
+   `canonical_issue` (the host chose the task). `run --dry-run` shows `target_changed`, the previous
    task and session, `earlier_runs` and `continue_with`; the result adds
    `continuation_skipped` and a warning (skills-aiassist#196).
 7. Codex `full` runs pass `--skip-git-repo-check`, so a workspace outside git works;
