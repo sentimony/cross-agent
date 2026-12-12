@@ -134,6 +134,11 @@ class AdapterIOTests(unittest.TestCase):
                 adapter_call(binding, 'validate', {'owner_context': {'api_token': 'alpha\nbravo'}}, {})
             self.assertNotIn('alpha', caught.exception.owner_error)
             self.assertNotIn('bravo', caught.exception.owner_error)
+            binding = self._adapter(root, 'import sys\nprint(repr(sys.stdin.read()), file=sys.stderr)\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'api_token': "alpha'bravo\nsecond"}}, {})
+            for part in ('alpha', 'bravo', 'second'):
+                self.assertNotIn(part, caught.exception.owner_error)
 
     def test_valid_refusal_keeps_the_adapter_stderr_beside_the_payload(self):
         import tempfile

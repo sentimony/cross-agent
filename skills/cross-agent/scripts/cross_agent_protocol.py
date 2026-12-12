@@ -60,7 +60,12 @@ def adapter_stderr(text, secrets=()):
                                                 repr(v)[1:-1], ascii(v)[1:-1],
                                                 v.encode('unicode_escape').decode('ascii'))}
     # One more level, for an adapter that prints repr() or JSON of the raw request text.
-    forms |= {escape(f)[1:-1] for f in list(forms) for escape in (repr, json.dumps)}
+    # repr() of a document that holds both quote kinds escapes the apostrophe and doubles
+    # the backslashes, which repr() of the bare value does not.
+    def repr_in_mixed_quotes(f):
+        return repr('"\'' + f)[1:-1][3:]
+    forms |= {escape(f)[1:-1] if escape is not repr_in_mixed_quotes else escape(f)
+              for f in list(forms) for escape in (repr, json.dumps, repr_in_mixed_quotes)}
     # Find every match in the original text and replace the merged ranges, so values that
     # contain or overlap each other all disappear.
     # A lookahead finds overlapping repeats of one value too.
