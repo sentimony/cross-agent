@@ -54,8 +54,8 @@ The host owns permissions, task classification, installed sources and session id
    default `host.json` with `init-host --force`. A Codex `full` run may use a `workspace`
    that is not a git repository; the other Codex profiles need one, and without it the
    launcher and `run --dry-run` answer `UNAVAILABLE` (run `git init` and make a first commit in the folder, or use a
-   workspace inside a repository). Through the command line only Codex recipients run outside
-   git; any other agent still needs a git work tree with a commit.
+   workspace inside a repository). When the launcher computes the target identity itself (the host JSON has no `target_identity`),
+   only Codex recipients run outside git; any other agent still needs a git work tree with a commit.
 7. When the task must read paths outside `workspace`, list them in `required_roots`: a
    Claude Code read-only run is refused before launch if any is outside the workspace.
 

@@ -284,6 +284,16 @@ sys.exit(1)
         retry = self.choose()
         with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
             reserve_session(self.ctx, retry, str(self.root / 'third'), target_identity={'tree': 'b'})
+        # A run whose reviewer finished and whose report the owner adapter refused did reach the session.
+        third = self.root / 'third'
+        third.mkdir()
+        (third / 'identity.json').write_text(json.dumps({'tree': 'c'}))
+        (third / 'result.json').write_text(json.dumps({'owner_stage': 'intake'}))
+        refused = reserve_session(self.ctx, retry, str(third), target_identity={'tree': 'a'})
+        finish_session(self.ctx, decision.session_id, refused, 'failed', result_path=str(third / 'result.json'))
+        with self.assertRaisesRegex(StateError, 'TARGET_CHANGED'):
+            reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'a'})
+        reserve_session(self.ctx, self.choose(), str(self.root / 'fourth'), target_identity={'tree': 'c'})
 
     def test_dead_process_recovery_preserves_artifacts(self):
         decision = self.choose()

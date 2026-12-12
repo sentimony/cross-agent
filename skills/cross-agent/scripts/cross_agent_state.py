@@ -481,11 +481,26 @@ def preview_session(request, task_context, agent, role, profile, preview=None):
     return decision, runs, decision.task_id is not None and decision.task_id not in known_tasks
 
 
+def _turn_ended(run):
+    """True for a completed run, and for a failed one whose reviewer finished and whose report
+    the owner adapter then refused (its result records owner_stage): the provider session saw
+    that run's target either way."""
+    if run.get('status') == 'completed':
+        return True
+    if run.get('status') != 'failed' or not isinstance(run.get('result_path'), str):
+        return False
+    try:
+        return 'owner_stage' in json.loads(Path(run['result_path']).read_text('utf-8'))
+    except (OSError, ValueError):
+        return False
+
+
 def last_target_run(runs):
-    """The newest run that completed, so shaped the provider session; a failed, blocked or
-    still running attempt did not, and its recorded target must not stand for the session."""
+    """The newest run whose reviewer turn ended, so shaped the provider session; a failed,
+    blocked or still running attempt did not, and its recorded target must not stand for the
+    session."""
     for run in reversed(runs):
-        if run.get('status') == 'completed':
+        if _turn_ended(run):
             return run
     return None
 

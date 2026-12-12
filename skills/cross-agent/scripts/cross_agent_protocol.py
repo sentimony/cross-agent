@@ -52,10 +52,19 @@ def adapter_stderr(text, secrets=()):
     values = [v for n, v in os.environ.items() if len(v) >= 6 and _SECRET_NAME.search(n)]
     values += [s for s in secrets if len(s) >= 4]
     # The child's text mode turned CRLF and CR into LF, so a multi-line secret is also matched in
-    # that form. Mask the longest values first, and before the control characters are replaced.
-    forms = set(values) | {v.replace('\r\n', '\n').replace('\r', '\n') for v in values}
-    for value in sorted(forms, key=len, reverse=True):
-        text = text.replace(value, '***')
+    # that form. Mask before the control characters are replaced.
+    forms = {form for v in values for form in (v, v.replace('\r\n', '\n').replace('\r', '\n'))}
+    # Find every match in the original text and replace the merged ranges, so values that
+    # contain or overlap each other all disappear.
+    spans = sorted((m.start(), m.end()) for form in forms for m in re.finditer(re.escape(form), text))
+    merged = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    for start, end in reversed(merged):
+        text = text[:start] + '***' + text[end:]
     text = re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', ' ', text).strip()
     marker = '...(truncated)'
     return text if len(text) <= STDERR_LIMIT else text[:STDERR_LIMIT - len(marker)] + marker

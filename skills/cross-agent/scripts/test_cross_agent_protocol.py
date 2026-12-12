@@ -90,6 +90,11 @@ class AdapterIOTests(unittest.TestCase):
                 adapter_call(binding, 'validate', {'owner_context': {'credentials': {
                     'token': 'alpha\r\nbravo', 'key': 'abcd', 'secret': 'abcd-private'}}}, {})
             self.assertEqual(caught.exception.owner_error, 'crlf *** and *** end')
+            binding = self._adapter(root, 'import sys\nsys.stderr.write("long-private-prefix-other-private-value done")\nsys.exit(1)\n')
+            with self.assertRaises(ProtocolError) as caught:
+                adapter_call(binding, 'validate', {'owner_context': {'credentials': {
+                    'token': 'long-private-prefix', 'key': 'prefix-other-private-value'}}}, {})
+            self.assertEqual(caught.exception.owner_error, '*** done')
 
     def test_valid_refusal_keeps_the_adapter_stderr_beside_the_payload(self):
         import tempfile

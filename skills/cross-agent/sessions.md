@@ -14,7 +14,8 @@
    the skipped session) and a `warnings` line naming the `--session` form. A host that names a
    `canonical_issue` has chosen its task, so the rule leaves that task alone and the run resumes
    as before. A run that another run of the session overtakes with a different target between the
-   check and the reservation is refused with `TARGET_CHANGED`: run it again.
+   check and the reservation is refused with `TARGET_CHANGED`: run it again. A run counts when its
+   reviewer turn ended: completed, or failed because the owner adapter refused the report.
    Incompatible identities block resume. Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID, and `--status` lists

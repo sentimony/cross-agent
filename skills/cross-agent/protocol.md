@@ -125,7 +125,8 @@
    An available recipient carries `session`: `action` (`resume`, `new` or `blocked`), `reason`,
    `task` (the task id, or `new`), `session_id`, `cli_session_id` and `earlier_runs`, read
    from the registry without writing it. Recipients are decided in order on one in-memory
-   copy, as a run decides them; a `blocked` session carries only `action` and `reason`.
+   copy, as a run decides them; a `blocked` session carries `action` and `reason`, and `detail` when the registry names the
+   differing fields.
 3. `status` prints one line per session, or the rows below with `--json`.
    `show <file>` prints the status and answer text of each recipient of a saved `run` stdout
    or of a `result.json` (see "Result JSON" below).
