@@ -26,7 +26,9 @@ class ProtocolError(ValueError):
 
 
 STDERR_LIMIT = 500
-_SECRET_NAME = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH', re.I)
+# Short names (db_pass, PWD, PIN) count only as whole words, so passed or spinner do not.
+_SECRET_NAME = re.compile(r'TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER'
+                          r'|(?<![A-Za-z])(?:PASS|PWD|PIN)(?![A-Za-z])', re.I)
 
 
 def secret_values(value, key='', secret=False):

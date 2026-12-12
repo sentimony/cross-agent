@@ -483,6 +483,12 @@ class RunTests(CliFixture):
         (scratch / '.git').write_text('gitdir: ' + str(self.root / 'gone') + '\n')
         result, doc = self.run_cli('run', '--repo', str(scratch), *self.brief(), 'codex sol low')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (self.root / 'backup').mkdir()  # the directory outlived its Git metadata
+        other = self.root / 'scratch-two'
+        other.mkdir()
+        (other / '.git').write_text('gitdir: ' + str(self.root / 'backup') + '\n')
+        result, doc = self.run_cli('run', '--repo', str(other), *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_the_git_advice_works_after_a_refused_run(self):
         scratch = self.root / 'scratch'
