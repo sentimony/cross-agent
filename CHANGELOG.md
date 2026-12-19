@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.20 - 2026-12-19
+
+1. `cross-agent` 0.0.20: `run --dry-run` reports a resume without a known provider session
+   as `blocked`, as the run refuses it. Issue skills-aiassist#196.
+
 ## 0.0.19 - 2026-12-12
 
 1. `cross-agent` 0.0.19: the bundled default uses `gpt-6.2-sol` for Codex and

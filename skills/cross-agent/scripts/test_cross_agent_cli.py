@@ -360,6 +360,29 @@ class RunTests(CliFixture):
             self.assertEqual((session['action'], session['earlier_runs']), ('new', 0), flag)
         self.assertEqual(registry.read_bytes(), before)
 
+    def test_dry_run_blocks_a_resume_without_provider_session(self):
+        result, run = self.run_cli('run', *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        registry = self.state() / 'registry' / 'registry.json'
+        data = json.loads(registry.read_text())
+        session = data['sessions'][run['results'][0]['session_id']]
+        for key in ('cli_session_id', 'observed_cli_session_id'):
+            if key in session:
+                session[key] = None
+        for past in session['runs']:
+            for key in ('cli_session_id', 'observed_cli_session_id', 'launch_cli_session_id'):
+                past.pop(key, None)
+            past.pop('observed_cli_session_ids', None)
+        registry.write_text(json.dumps(data))
+        result, doc = self.run_cli('run', '--dry-run', *self.brief(), 'codex sol low')
+        preview = doc['recipients'][0]['session']
+        self.assertEqual((preview['action'], preview['session_id'], preview['earlier_runs']),
+                         ('blocked', run['results'][0]['session_id'], 1))
+        self.assertIn('resume identity unavailable', preview['reason'])
+        result, again = self.run_cli('run', *self.brief(), 'codex sol low')
+        self.assertEqual(again['results'][0]['status'], 'UNAVAILABLE')
+        self.assertIn('resume identity unavailable', again['results'][0]['reason'])
+
     def test_dry_run_decides_recipients_in_order_like_a_run(self):
         result, doc = self.run_cli('run', '--dry-run', '--mode', 'read-only', *self.brief(),
                                    'codex sol low codex sol medium')

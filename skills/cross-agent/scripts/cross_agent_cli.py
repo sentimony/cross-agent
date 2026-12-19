@@ -164,6 +164,13 @@ def _preview_session(entry, request, group, host, agent, carry):
         if decision.detail:
             entry['session']['detail'] = decision.detail
         return
+    if decision.resume and not decision.cli_session_id:
+        # The run refuses this resume with UNAVAILABLE, so the preview must not promise it.
+        entry['session'] = {'action': 'blocked',
+                            'reason': 'resume identity unavailable; use --new for a fresh session',
+                            'task': decision.task_id, 'session_id': decision.session_id,
+                            'cli_session_id': None, 'earlier_runs': runs}
+        return
     entry['session'] = {'action': 'resume' if decision.resume else 'new', 'reason': decision.reason,
                         'task': 'new' if new_task else decision.task_id,
                         'session_id': None if not decision.resume else decision.session_id,

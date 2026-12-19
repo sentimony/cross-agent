@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.20 - 2026-12-19
+
+1. `run --dry-run` shows a session the run would resume without a known provider session
+   as `blocked` with `resume identity unavailable`, the same refusal the run returns, no
+   longer as `resume` (skills-aiassist#196).
+
 ## 0.0.19 - 2026-12-12
 
 1. The bundled default names `gpt-6.2-sol` as the Codex default and `gemini-4-carbon` as
