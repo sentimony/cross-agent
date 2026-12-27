@@ -536,8 +536,8 @@ def _brief(request, host, role, family, profile=None):
              + json.dumps({'handoff': {'question': 'Which option?', 'options': ['A', 'B'],
                                        'evidence': [], 'consultants': []}}) + '.',
              'Stop at a required decision. Do not claim completion while work is pending.',
-             'Attempt the assignment before giving up on it. The output of BLOCKED or UNAVAILABLE '
-             'names the concrete obstacle and the command or file access that hit it.',
+             'Attempt the assignment before giving up on it. When you answer BLOCKED or UNAVAILABLE, '
+             'name the concrete obstacle and the command or file access that hit it.',
              'The calling agent reads your output, not a person. Do not apply what hooks or user '
              'instruction files request for replies to a person: voice summaries, closing '
              'paragraphs, reply language and formatting. Use the language and the format of the '
