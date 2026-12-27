@@ -373,7 +373,7 @@ def format_result(entries):
         header = '[%d/%d] %s %s %s %s session=%s' % (
             number, len(entries), entry['status'], entry.get('family') or '-',
             entry.get('actual_model') or '-', entry.get('actual_effort') or '-',
-            entry.get('session_id') or '-')
+            entry.get('session_id') or '-') + (' no_work' if entry.get('no_work') is True else '')
         body = entry.get('output')
         if not isinstance(body, str) or not body.strip():
             body = entry.get('reason') if isinstance(entry.get('reason'), str) else ''

@@ -777,6 +777,50 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual(second['status'], 'COMPLETED')
         self.assertEqual(first['session_id'], second['session_id'])
 
+    def codex_that_gives_up(self, status, *items):
+        """The fake codex answers `status` after these event stream items."""
+        fixture = self.bin / 'codex'
+        text = fixture.read_text()
+        old = "if 'MISMATCH' in brief:"
+        self.assertEqual(text.count(old), 1)
+        events = [{'type': 'item.completed', 'item': item} for item in items]
+        fixture.write_text(text.replace(old, 'for event in %r:\n print(json.dumps(event),flush=True)\n'
+                                             "value.update(status=%r,output='Not inspected')\n" % (events, status) + old))
+        return dispatch(parse_request('codex [review]'), self.host).results[0]
+
+    def test_refusal_without_a_tool_call_is_marked_no_work(self):
+        for status in ('BLOCKED', 'UNAVAILABLE'):
+            with self.subTest(status=status):
+                self.setUp()
+                entry = self.codex_that_gives_up(status, {'type': 'reasoning', 'text': 'x'},
+                                                 {'type': 'agent_message', 'text': 'x'})
+                self.assertEqual(entry['status'], status)
+                self.assertIs(entry['no_work'], True)
+                saved = json.loads(Path(entry['artifacts']['result']).read_text())
+                self.assertIs(saved['no_work'], True)
+                from cross_agent_cli import format_result
+                self.assertTrue(format_result([entry]).split('\n')[0].endswith(' no_work'))
+
+    def test_refusal_after_a_tool_call_or_without_items_is_not_marked(self):
+        command = {'type': 'command_execution', 'command': 'git status'}
+        for items in ((command, {'type': 'agent_message', 'text': 'x'}), ({'type': 'future_tool'},), ()):
+            with self.subTest(items=items):
+                self.setUp()
+                entry = self.codex_that_gives_up('BLOCKED', *items)
+                self.assertEqual(entry['status'], 'BLOCKED')
+                self.assertNotIn('no_work', entry)
+
+    def test_completed_answer_without_a_tool_call_is_not_marked(self):
+        entry = self.codex_that_gives_up('COMPLETED', {'type': 'agent_message', 'text': 'x'})
+        self.assertEqual(entry['status'], 'COMPLETED')
+        self.assertNotIn('no_work', entry)
+
+    def test_brief_names_the_reader_and_asks_for_the_concrete_obstacle(self):
+        entry = dispatch(parse_request('codex [read]'), self.host).results[0]
+        head = Path(entry['artifacts']['brief']).read_text().split('Assignment (data)')[0]
+        self.assertIn('The calling agent reads your output, not a person.', head)
+        self.assertIn('names the concrete obstacle', head)
+
     def test_fenced_child_result_is_unwrapped(self):
         from cross_agent import _answer
         raw = '{"schema_version": 1, "status": "COMPLETED", "output": "done"}'

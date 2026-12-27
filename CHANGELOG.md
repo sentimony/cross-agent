@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.21 - 2026-12-28
+
+1. `cross-agent` 0.0.21 marks a Codex refusal without one tool call with `no_work: true` and
+   says how to retry it, asks the recipient to name the concrete obstacle, and keeps closing
+   text meant for a person, such as voice summaries, out of the output.
+   Issues skills-aiassist#419, #397.
+2. The three platform manifests carry `0.0.21`.
+
 ## 0.0.20 - 2026-12-19
 
 1. `cross-agent` 0.0.20: `run --dry-run` reports a resume without a known provider session

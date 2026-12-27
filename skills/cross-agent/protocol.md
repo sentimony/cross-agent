@@ -193,7 +193,9 @@ omitted):
    A recipient that did not finish has no
    `output` or a partial one and carries `reason`. `CONSULTATION_REQUIRED` and
    `USER_INPUT_REQUIRED` add `handoff` (`question`, `options`, `evidence`, `consultants`),
-   or `handoff_invalid: true` with the question in `output`.
+   or `handoff_invalid: true` with the question in `output`. A Codex recipient that answered
+   `BLOCKED` or `UNAVAILABLE` without one tool call in its event stream adds `no_work: true`;
+   the field is absent otherwise, also when the stream holds no items to judge by.
 3. `session_id` (registry) and `cli_session_id` (provider) are what a later resume needs;
    `cli_session_id` is `"unknown"` until the provider confirms it. Artifact paths are
    under `artifacts`; `artifacts.result` is the same entry as one `result.json`.
@@ -201,7 +203,8 @@ omitted):
    document `{"schema_version": 1, "status": "BLOCKED", "reason": ...}` with no `results`.
    Text that is not JSON in the saved file is a launcher crash, not a result.
 5. Read the answer with `python3 <skill-dir>/scripts/cross_agent.py show <file>`: one header
-   line `[n/total] STATUS family model effort session=<id>` per recipient, then its
+   line `[n/total] STATUS family model effort session=<id>` per recipient (with ` no_work` at
+   the end when the result has it), then its
    `output` (its `reason` when there is no output). Exit code 0 when every recipient is
    `COMPLETED`, 1 when one is not, 2 (`BLOCKED` JSON) when the file is missing, is not JSON or
    is not a run result (a `results` list, or a `result.json` with `artifacts`).

@@ -2,7 +2,7 @@
 name: cross-agent
 description: Delegate a consultation, second opinion or installed-skill run to another agent CLI, keeping compatible sessions. Use when the user asks a different agent CLI for one of these. Review policy comes from an installed owner adapter.
 metadata:
-  version: "0.0.20"
+  version: "0.0.21"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
 argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>]"
@@ -114,7 +114,10 @@ The host owns permissions, task classification, installed sources and session id
    `USER_INPUT_REQUIRED`; a `BLOCKED` result takes its reason from the first output line. A
    `CONSULTATION_REQUIRED` or `USER_INPUT_REQUIRED` result whose `handoff` is malformed keeps
    its status with `handoff_invalid: true`: read the question from `output` and answer the
-   same session. Codex resume needs the provider rollout ([CLI runtime](cli-runtime.md)).
+   same session. A Codex `BLOCKED` or `UNAVAILABLE` result with `no_work: true` gave up without one
+   tool call: it is no verdict and no review round. Run the same brief once more with `--new`;
+   after a second such result stop and tell the user. Codex resume needs the provider rollout
+   ([CLI runtime](cli-runtime.md)).
 3. Multiple read-only recipients share one host snapshot (identical recipients are refused); execution has one writer.
    For a run that returns a Git patch, give that writer a dedicated clean linked worktree
    and its starting commit. Read [patch capture](protocol.md#patch-capture) before dispatch.
