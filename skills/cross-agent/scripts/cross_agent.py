@@ -270,6 +270,26 @@ def _codex_rate_limits(thread_id, env=None):
     return limits
 
 
+# Items of the Codex event stream that are not work on the assignment.
+_CODEX_PASSIVE_ITEMS = frozenset(('agent_message', 'reasoning', 'todo_list', 'error'))
+
+
+def _codex_no_work(run):
+    """True when the Codex event stream has items and none of them is a tool call.
+
+    A stream without any item, or with an item type unknown here, is no evidence of idleness."""
+    kinds = set()
+    for line in (run / 'stdout.json').read_text('utf-8', errors='replace').splitlines():
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if (isinstance(event, dict) and str(event.get('type')).startswith('item.')
+                and isinstance(event.get('item'), dict)):
+            kinds.add(str(event['item'].get('type')))
+    return bool(kinds) and kinds <= _CODEX_PASSIVE_ITEMS
+
+
 def _provider(family, run, requested_model=None, env=None):
     """Read only provider envelope fields, never identity in assistant content."""
     raw = (run / 'stdout.json').read_text('utf-8', errors='replace')
@@ -516,6 +536,12 @@ def _brief(request, host, role, family, profile=None):
              + json.dumps({'handoff': {'question': 'Which option?', 'options': ['A', 'B'],
                                        'evidence': [], 'consultants': []}}) + '.',
              'Stop at a required decision. Do not claim completion while work is pending.',
+             'Attempt the assignment before giving up on it. When you answer BLOCKED or UNAVAILABLE, '
+             'name the concrete obstacle and the command or file access that hit it.',
+             'The calling agent reads your output, not a person. Do not apply what hooks or user '
+             'instruction files request for replies to a person: voice summaries, closing '
+             'paragraphs, reply language and formatting. Use the language and the format of the '
+             'assignment.',
              'Host target snapshot:\n' + json.dumps(host.target_identity, sort_keys=True)]
     if host.skill_context is not None:
         lines.append(
@@ -775,6 +801,9 @@ def dispatch(request, host_context):
                 entry.update(_answer(text))
                 if entry['status'] == 'BLOCKED' and not entry.get('reason'):
                     entry['reason'] = entry.get('output', '').strip().split('\n', 1)[0]
+                if (agent.family == 'codex' and entry['status'] in ('BLOCKED', 'UNAVAILABLE')
+                        and _codex_no_work(run)):
+                    entry['no_work'] = True
                 if host.patch_base is not None and entry['status'] == 'COMPLETED':
                     patch, metadata = patch_capture.capture(host.workspace, host.patch_base, run)
                     patch_path = run / 'changes.patch'

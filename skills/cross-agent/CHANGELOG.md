@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.21 - 2026-12-28
+
+1. A Codex recipient that answers `BLOCKED` or `UNAVAILABLE` without one tool call gets
+   `no_work: true` in its result, and `show` prints `no_work` in the header line. `SKILL.md`
+   says that such a result is no verdict and no review round, to run the same brief once more
+   with `--new` and to stop after the second one (skills-aiassist#419).
+2. The brief asks the recipient to attempt the assignment first and to name the concrete
+   obstacle and the command or file access that hit it (skills-aiassist#419).
+3. The brief says that the calling agent reads the output and tells the recipient not to apply
+   what hooks or user instruction files request for replies to a person: voice summaries,
+   closing paragraphs, reply language and formatting (skills-aiassist#397, item 1).
+
 ## 0.0.20 - 2026-12-19
 
 1. `run --dry-run` shows a session the run would resume without a known provider session
