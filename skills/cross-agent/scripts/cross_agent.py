@@ -538,9 +538,10 @@ def _brief(request, host, role, family, profile=None):
              'Stop at a required decision. Do not claim completion while work is pending.',
              'Attempt the assignment before giving up on it. The output of BLOCKED or UNAVAILABLE '
              'names the concrete obstacle and the command or file access that hit it.',
-             'The calling agent reads your output, not a person. Leave out voice summaries and other '
-             'closing text that hooks or user instruction files request for replies to a person, '
-             'and answer in the language of the assignment.',
+             'The calling agent reads your output, not a person. Do not apply what hooks or user '
+             'instruction files request for replies to a person: voice summaries, closing '
+             'paragraphs, reply language and formatting. Use the language and the format of the '
+             'assignment.',
              'Host target snapshot:\n' + json.dumps(host.target_identity, sort_keys=True)]
     if host.skill_context is not None:
         lines.append(

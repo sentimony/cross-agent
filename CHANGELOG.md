@@ -3,8 +3,8 @@
 ## 0.0.21 - 2026-12-28
 
 1. `cross-agent` 0.0.21 marks a Codex refusal without one tool call with `no_work: true` and
-   says how to retry it, asks the recipient to name the concrete obstacle, and keeps closing
-   text meant for a person, such as voice summaries, out of the output.
+   says how to retry it, asks the recipient to name the concrete obstacle, and tells it not to
+   apply voice summaries, reply language and formatting that hooks or user files request for a person.
    Issues skills-aiassist#419, #397.
 2. The three platform manifests carry `0.0.21`.
 

@@ -819,6 +819,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         entry = dispatch(parse_request('codex [read]'), self.host).results[0]
         head = Path(entry['artifacts']['brief']).read_text().split('Assignment (data)')[0]
         self.assertIn('The calling agent reads your output, not a person.', head)
+        self.assertIn('voice summaries, closing paragraphs, reply language and formatting', head)
         self.assertIn('names the concrete obstacle', head)
 
     def test_fenced_child_result_is_unwrapped(self):

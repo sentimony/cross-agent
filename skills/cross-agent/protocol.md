@@ -195,7 +195,8 @@ omitted):
    `USER_INPUT_REQUIRED` add `handoff` (`question`, `options`, `evidence`, `consultants`),
    or `handoff_invalid: true` with the question in `output`. A Codex recipient that answered
    `BLOCKED` or `UNAVAILABLE` without one tool call in its event stream adds `no_work: true`;
-   the field is absent otherwise, also when the stream holds no items to judge by.
+   the field is absent otherwise, also when the stream holds no items or an item type the
+   launcher does not know.
 3. `session_id` (registry) and `cli_session_id` (provider) are what a later resume needs;
    `cli_session_id` is `"unknown"` until the provider confirms it. Artifact paths are
    under `artifacts`; `artifacts.result` is the same entry as one `result.json`.

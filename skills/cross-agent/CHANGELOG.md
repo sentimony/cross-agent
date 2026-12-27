@@ -8,9 +8,9 @@
    with `--new` and to stop after the second one (skills-aiassist#419).
 2. The brief asks the recipient to attempt the assignment first and to name the concrete
    obstacle and the command or file access that hit it (skills-aiassist#419).
-3. The brief says that the calling agent reads the output: voice summaries and other closing
-   text that hooks or user instruction files request for a person stay out, and the answer is
-   in the language of the assignment (skills-aiassist#397).
+3. The brief says that the calling agent reads the output and tells the recipient not to apply
+   what hooks or user instruction files request for replies to a person: voice summaries,
+   closing paragraphs, reply language and formatting (skills-aiassist#397, item 1).
 
 ## 0.0.20 - 2026-12-19
 
