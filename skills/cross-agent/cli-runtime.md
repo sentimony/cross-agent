@@ -82,7 +82,16 @@
    is null without a transcript; the exact launcher figures in `usage.json` are separate.
 5. Native profile, actual provider identity, credits and billing require separate approved
    checks. Fake CLI tests prove process plumbing only; requested argv is not actual identity.
-6. Profile capabilities. "verified" marks a claim backed by a repository test or by an
+6. Codex hooks. A `read-only` run and its resume pass `-c features.hooks=false`, so no Codex
+   hook runs, the user's own `~/.codex/hooks.json` included: a `UserPromptSubmit` hook that asks
+   for a voice summary put it into the answer or broke the JSON result, and a sentence in the
+   brief did not outweigh it. A hook that guards reads or commands does not run there either.
+   `no-network` and `full` keep the user's hooks, because such a guard matters for a writer, so
+   a voice summary can still appear in their results. Claude Code `read-only` already runs
+   without hooks (`--safe-mode`). Observed with Codex 0.180.0 on 2026-12-28: a fresh run and an
+   `exec resume` ended with the summary without the override and not with it. A session that
+   already holds such a turn can go on imitating it on resume; use `--new`.
+7. Profile capabilities. "verified" marks a claim backed by a repository test or by an
    observation recorded in `CHANGELOG.md`; "not verified" marks a claim that rests only on
    the flags the launcher sets (checked against fake CLIs) or on no check at all.
 

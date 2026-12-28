@@ -592,6 +592,13 @@ def _codex_git_flags(profile: str) -> list:
     return ["--skip-git-repo-check"] if profile == "full" else []
 
 
+def _codex_hook_flags(profile: str) -> list:
+    """Hooks stay off in a read-only run: the user's own hooks answer to a person, and one
+    that asks for a voice summary puts it into the result whatever the brief says. A writer
+    profile keeps them, because a hook can also guard commands and edits."""
+    return ["-c", "features.hooks=false"] if _canonical(profile) == "read-only" else []
+
+
 def build_run_command(reviewer: str, repo: Path, run_dir: Path,
                       model: str, effort: str, session_id: str,
                       untrusted=None, *, profile="read-only", context=None) -> list:
@@ -616,8 +623,9 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
         if untrusted is None:
             untrusted = codex_untrusted_paths(repo)
         return (["codex", "exec", "--json"] + _codex_git_flags(profile) + ["-s", _CODEX_SANDBOX[profile]]
-                + ["-m", model, "-c", 'model_reasoning_effort="%s"' % effort,
-                   "-c", _codex_untrusted_override(untrusted),
+                + ["-m", model, "-c", 'model_reasoning_effort="%s"' % effort]
+                + _codex_hook_flags(profile)
+                + ["-c", _codex_untrusted_override(untrusted),
                    "-C", str(repo), "-o", str(Path(run_dir) / "review.md"), "-"])
 
     if not _is_uuid(session_id):
@@ -650,6 +658,7 @@ def build_resume_command(reviewer: str, repo: Path, run_dir: Path,
             untrusted = codex_untrusted_paths(repo)
         return (["codex", "exec", "resume", "--json"] + _codex_git_flags(profile) + ["-m", model,
                  "-c", 'model_reasoning_effort="%s"' % effort]
+                + _codex_hook_flags(profile)
                 + ["-c", 'sandbox_mode="%s"' % _CODEX_SANDBOX[profile]]
                 + ["-c", _codex_untrusted_override(untrusted)]
                 + ["-o", str(Path(run_dir) / "review.md"), session_id, "-"])

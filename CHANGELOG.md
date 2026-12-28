@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.22 - 2026-12-28
+
+1. `cross-agent` 0.0.22 turns Codex hooks off in `read-only` runs, so a voice summary requested
+   by a user hook stays out of the result. Issue skills-aiassist#397.
+2. The three platform manifests carry `0.0.22`.
+
 ## 0.0.21 - 2026-12-28
 
 1. `cross-agent` 0.0.21 marks a Codex refusal without one tool call with `no_work: true` and

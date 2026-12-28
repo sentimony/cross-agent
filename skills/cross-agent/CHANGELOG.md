@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.22 - 2026-12-28
+
+1. A Codex `read-only` run and its resume pass `-c features.hooks=false`: a user hook that asks
+   for a voice summary no longer adds it to the answer or breaks the JSON result. The sentence
+   of 0.0.21 in the brief did not outweigh such a hook. Writer profiles keep the user's hooks,
+   because a hook can guard commands and edits (skills-aiassist#397, item 2).
+
 ## 0.0.21 - 2026-12-28
 
 1. A Codex recipient that answers `BLOCKED` or `UNAVAILABLE` without one tool call gets
