@@ -159,7 +159,8 @@ The host owns permissions, task classification, installed sources and session id
 4. The launcher reads the user's Codex `hooks.json` to find the hook of Chytanka, an app that
    reads summaries aloud, in the exact form the app installs. A `read-only` Codex child runs
    without that one hook. When the `hooks.state` tables of `config.toml` hold its trust record
-   and do not switch it off, the launcher runs its adapter with a short status of its own (recipient, model, effort, round, numbers of
+   and do not switch it off, the launcher runs the adapter inside the installed
+   app, and no other script, with a short status of its own (recipient, model, effort, round, numbers of
    findings; no text of the answer). A writer keeps every hook. Other hooks always run.
 5. Profile policy is cooperative containment; it is not an OS boundary against malicious
    same-user code. No live profile or native installation is claimed by this local candidate.

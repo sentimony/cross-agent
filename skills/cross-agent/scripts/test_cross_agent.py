@@ -877,7 +877,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
             'write_text(json.dumps(value)+%r);Path(%r).write_text(json.dumps(args))'
             % (tail, str(self.root / 'argv.json')))
         fixture.write_text(text)
-        host = replace(self.host, environment=dict(self.host.environment, CODEX_HOME=str(home)))
+        host = replace(self.host, environment=dict(self.host.environment, CODEX_HOME=str(home), HOME=str(home)))
         return home, key, host
 
     def spoken(self, home):

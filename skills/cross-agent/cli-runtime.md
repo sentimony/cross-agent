@@ -89,8 +89,9 @@
      `-c hooks.state={"<source>:user_prompt_submit:<group>:<index>"={enabled=false}}`. The
      launcher speaks for the recipient instead, when the child starts (`Codex, cross-agent, раунд
      1. Починаю рев'ю. Модель gpt-6.2-sol, effort medium.`) and when it ends (`Знайдено два
-     Important. Передаю результат автору.`). `scripts/voice_status.py` runs the adapter named by the
-     hook's own command, so the app's switches, voices and queue apply. Findings are counted only
+     Important. Передаю результат автору.`). `scripts/voice_status.py` runs the adapter of the app
+     installed in `/Applications` or `~/Applications`, never another script named in
+     `hooks.json`, so the app's switches, voices and queue apply. Findings are counted only
      from one `Summary: Critical <n> | Important <n> | Minor <n>` line of the output; without it the
      status is `Відповідь готова`. Nothing is printed on stderr: `run --dry-run` shows the
      recipients, models and efforts before a run.
@@ -100,9 +101,8 @@
      in `stdout.json`. Any other text after the JSON still fails the run.
    - The hook is found by its command in `<CODEX_HOME or HOME/.codex>/hooks.json`, and its place
      there is the key. The launcher speaks only when `config.toml` holds a
-     `[hooks.state."<key>"]` table of that hook with a `trusted_hash` and without
-     `enabled = false`. It does not recompute the hash; a record in another TOML form means
-     silence.
+     `[hooks.state."<key>"]` table of that hook with a `trusted_hash` and nothing else but
+     `enabled = true`; any other setting or TOML form means silence. The hash is not recomputed.
    - Every other hook, another `UserPromptSubmit` hook or a `PreToolUse` guard included, keeps its
      trust and runs in every profile. Observed with Codex 0.180.0 on 2026-12-28: the argv of a
      `no-network` run, and of the same override in a read-only run and its resume; both synthetic
