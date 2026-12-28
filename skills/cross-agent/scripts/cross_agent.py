@@ -803,6 +803,7 @@ def dispatch(request, host_context):
             try:
                 text, observed, reported = _provider(agent.family, run, agent.model, child_env)
                 text = voice_status.split_tail(text or '')[0]
+                _drop_spoken_tail(run / 'review.md')  # an owner adapter may read the file
                 entry['observed_identity'] = observed
                 entry['subagents'] = _subagent_report(agent, observed, host.config)
                 limits = (_codex_rate_limits(observed.get('cli_session_id'), child_env)
