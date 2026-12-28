@@ -467,7 +467,7 @@ def _answer(text):
 
 
 # The summary line of a review contract; the only place a finding count is taken from.
-REVIEW_SUMMARY = re.compile(r'^Summary: Critical (\d+) \| Important (\d+) \| Minor (\d+)[ \t]*$', re.M)
+REVIEW_SUMMARY = re.compile(r'^Summary: Critical (\d{1,4}) \| Important (\d{1,4}) \| Minor (\d{1,4})[ \t]*$', re.M)
 
 
 def _spoken_result(entry):

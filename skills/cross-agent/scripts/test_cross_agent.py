@@ -905,6 +905,8 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
                 ({'status': 'COMPLETED', 'output': 'x'}, 'Відповідь готова. Передаю результат автору.'),
                 ({'status': 'COMPLETED', 'output': 'Summary: Critical 0 | Important 0 | Minor 0'},
                  'Зауважень немає. Передаю результат автору.'),
+                ({'status': 'COMPLETED', 'output': 'Summary: Critical %s | Important 0 | Minor 0' % ('9' * 5000)},
+                 'Відповідь готова. Передаю результат автору.'),
                 ({'status': 'USER_INPUT_REQUIRED'}, 'Потрібне рішення автора.'),
                 ({'status': 'FAILED'}, 'Роботу не завершено.')):
             self.assertEqual(_spoken_result(entry), expected)
