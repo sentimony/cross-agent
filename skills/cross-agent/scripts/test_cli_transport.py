@@ -2,6 +2,8 @@ import os
 import unittest
 import unittest.mock
 
+from test_voice_status import connect
+
 import json
 import shutil
 
@@ -741,19 +743,10 @@ class FullAccessProfile(unittest.TestCase):
         resume = self.codex(transport.build_resume_command, 'read-only', None)
         self.assertIn('sandbox_mode="read-only"', resume)
 
-    def test_only_the_prompt_hooks_are_off_in_every_codex_profile(self):
+    def test_only_a_read_only_codex_runs_without_the_chytanka_hook(self):
         home = self.repo / 'codex-home'
         home.mkdir()
-        (home / 'config.toml').write_text(
-            '[hooks.state."/h/hooks.json:user_prompt_submit:0:0"]\ntrusted_hash = "sha256:a"\n'
-            '[hooks.state."/h/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:b"\n'
-            "[ hooks.state . '/h/b.toml:user_prompt_submit:1:2' ]\n"
-            '[projects."/x:user_prompt_submit:0:0"]\ntrust_level = "trusted"\n')
-        keys = transport.codex_prompt_hooks({'CODEX_HOME': str(home)})
-        self.assertEqual(keys, ['/h/hooks.json:user_prompt_submit:0:0', '/h/b.toml:user_prompt_submit:1:2'])
-        self.assertEqual(transport.codex_prompt_hooks({'HOME': str(home)}), [])
-        token = ('hooks.state={"/h/hooks.json:user_prompt_submit:0:0"={enabled=false}, '
-                 '"/h/b.toml:user_prompt_submit:1:2"={enabled=false}}')
+        token = 'hooks.state={%s={enabled=false}}' % json.dumps(connect(home))
         pol = policy(self.repo, family='codex', config_isolated=True,
                      actions=('read', 'write-workspace'))
         for builder in (transport.build_run_command, transport.build_resume_command):
@@ -762,10 +755,8 @@ class FullAccessProfile(unittest.TestCase):
                 with self.subTest(builder=builder.__name__, profile=profile):
                     with unittest.mock.patch.dict(os.environ, {'CODEX_HOME': str(home)}):
                         argv = self.codex(builder, profile, context)
-                    self.assertEqual(argv[argv.index(token) - 1], '-c')
-                    joined = ' '.join(argv)
-                    for absent in ('features.hooks', 'pre_tool_use', 'bypass-hook-trust'):
-                        self.assertNotIn(absent, joined)
+                    hooks = [part for part in argv if 'hook' in part]
+                    self.assertEqual(hooks, [token] if profile == 'read-only' else [])
 
     def test_codex_full_skips_the_git_repo_check_and_other_profiles_keep_it(self):
         pol = policy(self.repo, family='codex', config_isolated=True,

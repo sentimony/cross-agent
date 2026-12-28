@@ -19,6 +19,7 @@ import uuid
 import cross_agent_state as state_store
 import cross_agent_patch as patch_capture
 import cli_transport as transport
+import voice_status
 from cross_agent_protocol import (ProtocolError, validate_binding, load_skill_context, adapter_call, prepare_stop,
                                   adapter_stderr, secret_values)
 from cross_agent_profiles import WRITER_PROFILES, profile_grants
@@ -465,6 +466,28 @@ def _answer(text):
 
 
 
+# The summary line of a review contract; the only place a finding count is taken from.
+REVIEW_SUMMARY = re.compile(r'^Summary: Critical (\d+) \| Important (\d+) \| Minor (\d+)[ \t]*$', re.M)
+
+
+def _spoken_result(entry):
+    if entry['status'] in ('CONSULTATION_REQUIRED', 'USER_INPUT_REQUIRED'):
+        return 'Потрібне рішення автора.'
+    if entry['status'] != 'COMPLETED':
+        return 'Роботу не завершено.'
+    lines = REVIEW_SUMMARY.findall(entry.get('output', ''))
+    if len(lines) != 1:
+        return 'Відповідь готова. Передаю результат автору.'
+    counts = zip(('Critical', 'Important', 'Minor'), map(int, lines[0]))
+    return (voice_status.found(list(counts)) or 'Зауважень немає.') + ' Передаю результат автору.'
+
+
+def _say(family, session_id, round_no, run, event, text, env):
+    """Speak the status of a read-only run beside its result; a writer speaks for itself."""
+    voice_status.speak('%s %s' % (voice_status.opening(family, 'cross-agent', round_no), text),
+                       family, 'cross-agent:' + session_id, '%s:%s' % (run, event), env)
+
+
 def _owner_host(host, request):
     return {'task_kind': host.assignment_kind, 'host': {
                 'conversation_id': host.task_context.conversation_id,
@@ -538,10 +561,9 @@ def _brief(request, host, role, family, profile=None):
              'Stop at a required decision. Do not claim completion while work is pending.',
              'Attempt the assignment before giving up on it. When you answer BLOCKED or UNAVAILABLE, '
              'name the concrete obstacle and the command or file access that hit it.',
-             'The calling agent reads your output, not a person. Do not apply what hooks or user '
-             'instruction files request for replies to a person: voice summaries, closing '
-             'paragraphs, reply language and formatting. Use the language and the format of the '
-             'assignment.',
+             'The calling agent reads your output, not a person: write the output field in the '
+             'language and the format of the assignment. When a hook of this CLI asks for a voice '
+             'summary, put it after the JSON, never inside; the launcher keeps it out of the result.',
              'Host target snapshot:\n' + json.dumps(host.target_identity, sort_keys=True)]
     if host.skill_context is not None:
         lines.append(
@@ -672,7 +694,7 @@ def dispatch(request, host_context):
             entry['continuation_skipped'] = {k: skipped[k] for k in ('task_id', 'session_id', 'earlier_runs')}
         result.results.append(entry)
         run = run_id = decision = previous_run = patch_lock = None
-        cancelled = adopted = False
+        cancelled = adopted = announced = False
         round_no = 1
         try:
             single = replace(request, agent_groups=(group,))
@@ -746,12 +768,16 @@ def dispatch(request, host_context):
             builder = transport.build_resume_command if resume else transport.build_run_command
             argv = builder(agent.family, Path(host.workspace), run, agent.model, agent.effort,
                            cli_id, profile=decision.profile, context=context,
-                           prompt_hooks=(transport.codex_prompt_hooks(env)
-                                         if agent.family == 'codex' else None))
+                           voice_flags=(voice_status.codex_flags(env)
+                                        if agent.family == 'codex' else None))
             if agent.family == 'antigravity':
                 transport.check_agy_isolation(env)
             child_env = transport.reviewer_environment(env, agent.family, pass_env=host.pass_env,
                                                        context=context, repo=Path(host.workspace))
+            if decision.profile == 'read-only':
+                announced = True
+                _say(agent.family, decision.session_id, round_no, run, 'start', voice_status.started(
+                    agent.model, agent.effort, "рев'ю" if decision.role == 'review' else 'консультацію'), env)
             entry['status'], entry['reason'] = _process(argv, brief, run, host, child_env)
             cancelled = entry['status'] == 'CANCELLED' or entry['reason'] == 'PROCESS_CLEANUP_UNCONFIRMED'
             # A rejected/failed completion can still have performed authorized
@@ -800,6 +826,10 @@ def dispatch(request, host_context):
                     fields.pop('cli_session_id', None)
                 if fields:
                     update_session(host.task_context, decision.session_id, run_id, **fields)
+                text, spoken = voice_status.split_tail(text)
+                if spoken:
+                    # The child's own voice hook reads that paragraph; it is no part of the result.
+                    _text_file(run / 'review.md', text)
                 entry.update(_answer(text))
                 if entry['status'] == 'BLOCKED' and not entry.get('reason'):
                     entry['reason'] = entry.get('output', '').strip().split('\n', 1)[0]
@@ -888,6 +918,8 @@ def dispatch(request, host_context):
                     entry.setdefault('cleanup_errors', []).append('artifact persistence failed: ' + str(exc))
                     if entry['status'] not in ('FAILED', 'UNAVAILABLE', 'CANCELLED', 'BLOCKED'):
                         entry.update(status='FAILED', reason='artifact persistence failed: ' + str(exc))
+            if announced:
+                _say(agent.family, decision.session_id, round_no, run, 'end', _spoken_result(entry), env)
         if cancelled:
             break
     return result

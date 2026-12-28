@@ -82,22 +82,31 @@
    is null without a transcript; the exact launcher figures in `usage.json` are separate.
 5. Native profile, actual provider identity, credits and billing require separate approved
    checks. Fake CLI tests prove process plumbing only; requested argv is not actual identity.
-6. Codex hooks. In every profile, on a fresh run and on resume, the launcher switches off only
-   the user's trusted `UserPromptSubmit` hooks, with
-   `-c hooks.state={"<source>:user_prompt_submit:<group>:<index>"={enabled=false}, ...}`: they add
-   text for a reply to a person, and one that asks for a voice summary put it into the answer or
-   broke the JSON result, whatever the brief said. The keys come from the
-   `[hooks.state."..."]` headers of `<CODEX_HOME or HOME/.codex>/config.toml`; a record rewritten by hand in another TOML form,
-   such as an inline table, is not found, and its hook stays on. Codex merges the
-   override into the user's table, so every other hook, a `PreToolUse` guard of reads or commands
-   included, keeps its trust and runs. A `UserPromptSubmit` hook that checks prompts does not run
-   on the brief; a hook that runs without a trust record there, such as a managed one, is not
-   switched off (not verified). Observed with Codex 0.180.0 on 2026-12-28 with a read-only run
-   and its resume: no summary, and the guard denied the read. `-c features.hooks=false` is not
-   used, because the guard did not run with it. A session that already holds a turn with the
-   summary can go on imitating it on resume; use `--new`. Claude Code `read-only` runs without
-   hooks (`--safe-mode`); its `no-network` and `full` profiles keep the user's hooks, so a
-   summary can still appear there.
+6. Voice. [Chytanka](https://github.com/ihororlovskyi/chytanka) is a macOS app that reads short
+   agent summaries aloud in Ukrainian; its `UserPromptSubmit` hook asks for a paragraph at the end
+   of the answer, which broke the JSON result.
+   - `read-only`: a Codex child runs without that one hook, on a fresh run and on resume, through
+     `-c hooks.state={"<source>:user_prompt_submit:<group>:<index>"={enabled=false}}`. The
+     launcher speaks for the recipient instead, when the child starts (`Codex, cross-agent, раунд
+     1. Починаю рев'ю. Модель gpt-6.2-sol, effort medium.`) and when it ends (`Знайдено два
+     Important. Передаю результат автору.`). `scripts/voice_status.py` runs the adapter named by the
+     hook's own command, so the app's switches, voices and queue apply. Findings are counted only
+     from one `Summary: Critical <n> | Important <n> | Minor <n>` line of the output; without it the
+     status is `Відповідь готова`.
+   - `no-network` and `full`: the child keeps every hook and speaks for itself through its own
+     `Stop` hook. The brief puts the paragraph after the JSON object, and the launcher takes a
+     trailing paragraph with a voice label off `output` and `review.md`; the raw event stream stays
+     in `stdout.json`. Any other text after the JSON still fails the run.
+   - The hook is found by its command in `<CODEX_HOME or HOME/.codex>/hooks.json` and its trust key
+     in the `[hooks.state."..."]` headers of `config.toml`. A record rewritten by hand in another
+     TOML form is not found: the hook then stays on and the launcher speaks no status.
+   - Every other hook, another `UserPromptSubmit` hook or a `PreToolUse` guard included, keeps its
+     trust and runs in every profile. Observed with Codex 0.180.0 on 2026-12-28: the argv of a
+     `no-network` run, and of the same override in a read-only run and its resume; both synthetic
+     hooks ran, the guard denied the read, and only the writer's answer had the paragraph.
+     `-c features.hooks=false` is not used, because the guard did not run with it.
+   - A missing app or a failing adapter changes neither the status nor the exit code. Claude Code
+     `read-only` runs without hooks (`--safe-mode`).
 7. Profile capabilities. "verified" marks a claim backed by a repository test or by an
    observation recorded in `CHANGELOG.md`; "not verified" marks a claim that rests only on
    the flags the launcher sets (checked against fake CLIs) or on no check at all.

@@ -2,12 +2,16 @@
 
 ## 0.0.22 - 2026-12-28
 
-1. A Codex child runs with the user's trusted `UserPromptSubmit` hooks switched off through a
-   `hooks.state` override, in every profile and on resume: one that asks for a voice summary no
-   longer adds it to the answer or breaks the JSON result. The sentence of 0.0.21 in the brief
-   did not outweigh such a hook. Hooks of other events, a `PreToolUse` guard among them, keep
-   running (skills-aiassist#397).
-2. The reason `child result is not JSON v1` keeps up to 500 characters of the answer instead of
+1. A `read-only` Codex child runs without the `UserPromptSubmit` hook of Chytanka, so its spoken
+   paragraph no longer lands in the answer or breaks the JSON result. The launcher speaks a
+   short status of its own when the run starts and ends, beside the result. Every other hook,
+   one that checks prompts or a `PreToolUse` guard included, keeps running (skills-aiassist#397).
+2. A writer keeps all its hooks. Its spoken paragraph after the JSON object is taken off the
+   result instead of failing it (skills-aiassist#397).
+3. The brief no longer asks a child to ignore what hooks and user instruction files request; it
+   asks for the language and format of the assignment inside `output` and says where a voice
+   summary goes.
+4. The reason `child result is not JSON v1` keeps up to 500 characters of the answer instead of
    80, so a refusal inside it stays readable (skills-aiassist#397).
 
 ## 0.0.21 - 2026-12-28

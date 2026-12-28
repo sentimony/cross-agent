@@ -16,6 +16,8 @@ from cross_agent_request import load_config, parse_request
 
 from cross_agent_state import TaskContext
 
+from test_voice_status import connect, heard
+
 # The fake codex reports the model and effort it was launched with.
 SESSION_META = ("print(json.dumps({'type':'session_meta','payload':{'model':args[args.index('-m')+1],"
                 "'reasoning_effort':args[args.index('-m')+3].split('\"')[1]}}),flush=True)")
@@ -818,8 +820,9 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
     def test_brief_names_the_reader_and_asks_for_the_concrete_obstacle(self):
         entry = dispatch(parse_request('codex [read]'), self.host).results[0]
         head = Path(entry['artifacts']['brief']).read_text().split('Assignment (data)')[0]
-        self.assertIn('The calling agent reads your output, not a person.', head)
-        self.assertIn('voice summaries, closing paragraphs, reply language and formatting', head)
+        self.assertIn('The calling agent reads your output, not a person:', head)
+        self.assertIn('put it after the JSON, never inside', head)
+        self.assertNotIn('Do not apply what hooks', head)
         self.assertIn('name the concrete obstacle', head)
 
     def test_fenced_child_result_is_unwrapped(self):
@@ -862,19 +865,65 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
             _answer(answer + '\n\nText for a person.')
         self.assertIn(answer, str(caught.exception))
 
-    def test_dispatch_switches_off_the_prompt_hooks_of_the_child_home(self):
+    def voiced(self, output="'done'", tail=''):
+        """A host whose Codex home has Chytanka connected; the fake codex answers with output
+        and tail and keeps its argv beside the workspace."""
         home = self.root / 'codex-home'
         home.mkdir()
-        (home / 'config.toml').write_text(
-            '[hooks.state."/h/hooks.json:user_prompt_submit:0:0"]\ntrusted_hash = "sha256:a"\n')
+        key = connect(home)
         fixture = self.bin / 'codex'
-        fixture.write_text(fixture.read_text().replace(
-            "'output':'done'}", "'output':[a for a in args if a.startswith('hooks.')][0]}", 1))
+        text = fixture.read_text().replace("'output':'done'}", "'output':%s}" % output, 1).replace(
+            'write_text(json.dumps(value))',
+            'write_text(json.dumps(value)+%r);Path(%r).write_text(json.dumps(args))'
+            % (tail, str(self.root / 'argv.json')))
+        fixture.write_text(text)
         host = replace(self.host, environment=dict(self.host.environment, CODEX_HOME=str(home)))
+        return home, key, host
+
+    def spoken(self, home):
+        return [event['last_assistant_message'][2:] for _, event in heard(home)]
+
+    def test_a_read_only_run_is_spoken_beside_an_unchanged_result(self):
+        report = 'Summary: Critical 0 | Important 2 | Minor 1\nDetails.'
+        home, key, host = self.voiced(repr(report))
+        host = replace(host, config=load_config(host_config=self.policy, role='review', profile='read-only'))
         entry = dispatch(parse_request('codex [read]'), host).results[0]
-        self.assertEqual(entry['status'], 'COMPLETED', entry)
-        self.assertEqual(entry['output'],
-                         'hooks.state={"/h/hooks.json:user_prompt_submit:0:0"={enabled=false}}')
+        self.assertEqual((entry['status'], entry['output']), ('COMPLETED', report))
+        for path in Path(entry['artifacts']['result']).parent.iterdir():
+            self.assertNotIn('\N{NEPTUNE}', path.read_text(), path.name)
+        self.assertEqual([part for part in json.loads((self.root / 'argv.json').read_text())
+                          if part.startswith('hooks.')],
+                         ['hooks.state={%s={enabled=false}}' % json.dumps(key)])
+        self.assertEqual(self.spoken(home), [
+            "Codex, cross-agent, раунд 1. Починаю рев'ю. Модель gpt-6.2-sol, effort low.",
+            'Codex, cross-agent, раунд 1. Знайдено два Important, один Minor. Передаю результат автору.'])
+        self.assertEqual(len({event['session_id'] for _, event in heard(home)}), 1)
+
+    def test_other_ends_of_a_read_only_run_are_spoken(self):
+        from cross_agent import _spoken_result
+        for entry, expected in (
+                ({'status': 'COMPLETED', 'output': 'x'}, 'Відповідь готова. Передаю результат автору.'),
+                ({'status': 'COMPLETED', 'output': 'Summary: Critical 0 | Important 0 | Minor 0'},
+                 'Зауважень немає. Передаю результат автору.'),
+                ({'status': 'USER_INPUT_REQUIRED'}, 'Потрібне рішення автора.'),
+                ({'status': 'FAILED'}, 'Роботу не завершено.')):
+            self.assertEqual(_spoken_result(entry), expected)
+        home, _, host = self.voiced(tail=' and no JSON')
+        self.assertEqual(dispatch(parse_request('codex [read]'), host).results[0]['status'], 'FAILED')
+        self.assertEqual(self.spoken(home)[-1], 'Codex, cross-agent, раунд 1. Роботу не завершено.')
+
+    def test_a_writer_keeps_its_hooks_and_its_voice_paragraph_stays_out_of_the_result(self):
+        tail = '\n\n---\n\n\N{NEPTUNE} Скілз. Готово.'
+        home, _, host = self.voiced(tail=tail)
+        policy = json.loads(json.dumps(self.policy))
+        policy['agents']['codex'].update(profiles=['full'], capabilities={'full': 'supported'})
+        host = replace(host, config=load_config(host_config=policy, role='execution', profile='full'))
+        entry = dispatch(parse_request('codex [write]'), host).results[0]
+        self.assertEqual((entry['status'], entry['output']), ('COMPLETED', 'done'), entry)
+        self.assertEqual(json.loads(Path(entry['artifacts']['output']).read_text())['output'], 'done')
+        self.assertFalse([part for part in json.loads((self.root / 'argv.json').read_text())
+                          if part.startswith('hooks.')])
+        self.assertEqual(heard(home), [])
 
     def test_fenced_child_result_completes_end_to_end(self):
         fixture = self.bin / 'codex'

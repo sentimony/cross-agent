@@ -156,9 +156,11 @@ The host owns permissions, task classification, installed sources and session id
 3. The launcher uses subprocess argv without a shell and private registry/artifacts.
    Configured vendor CLIs may contact their services only within the user's authorization.
    Secrets and unrelated private material must stay out of briefs and reports.
-4. For a Codex child the launcher reads the table headers of the user's Codex `config.toml`
-   and switches off only the trusted `UserPromptSubmit` hooks, which write for a person; one
-   that checks prompts does not run on the brief. Other hooks, guards included, keep running.
+4. The launcher reads the user's Codex `hooks.json` and the table headers of `config.toml` to
+   find a trusted hook of Chytanka, an app that reads summaries aloud, in the exact form the app
+   installs. A `read-only` Codex child runs without that one hook, and the launcher runs its
+   adapter with a short status of its own (recipient, model, effort, round, numbers of
+   findings; no text of the answer). A writer keeps every hook. Other hooks always run.
 5. Profile policy is cooperative containment; it is not an OS boundary against malicious
    same-user code. No live profile or native installation is claimed by this local candidate.
 6. Adapter paths come only from an explicit trusted installed root and entrypoint.
