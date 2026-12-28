@@ -98,9 +98,10 @@
    - `no-network` and `full`: the child keeps every hook and speaks for itself through its own
      `Stop` hook. The brief puts the paragraph after the JSON object, and the launcher takes a
      trailing paragraph with a voice label off `output` and `review.md`; the raw event stream stays
-     in `stdout.json`. Any other text after the JSON still fails the run.
-   - The hook is found by its command in `<CODEX_HOME or HOME/.codex>/hooks.json`, and its place
-     there is the key. The launcher speaks only when `config.toml` holds a
+     in `stdout.json`. Any other text after bare JSON still fails the run.
+   - The hook is found in `<CODEX_HOME or HOME/.codex>/hooks.json` by its command, which must run
+     the adapter of that installed app; its place there is the key. The launcher speaks only when
+     `config.toml` holds a
      `[hooks.state."<key>"]` table of that hook with a `trusted_hash` and nothing else but
      `enabled = true`; any other setting or TOML form means silence. The hash is not recomputed.
    - Every other hook, another `UserPromptSubmit` hook or a `PreToolUse` guard included, keeps its

@@ -753,7 +753,7 @@ class FullAccessProfile(unittest.TestCase):
             for profile, context in (('read-only', None), ('full', full_context()),
                                      ('no-network', full_context(profile='no-network', pol=pol))):
                 with self.subTest(builder=builder.__name__, profile=profile):
-                    with unittest.mock.patch.dict(os.environ, {'CODEX_HOME': str(home)}):
+                    with unittest.mock.patch.dict(os.environ, {'CODEX_HOME': str(home), 'HOME': str(home)}):
                         argv = self.codex(builder, profile, context)
                     hooks = [part for part in argv if 'hook' in part]
                     self.assertEqual(hooks, [token] if profile == 'read-only' else [])
