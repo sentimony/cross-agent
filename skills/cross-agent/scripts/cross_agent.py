@@ -793,6 +793,10 @@ def dispatch(request, host_context):
                 entry.setdefault('metadata_errors', []).append(str(exc))
             try:
                 text, observed, reported = _provider(agent.family, run, agent.model, child_env)
+                text, spoken = voice_status.split_tail(text or '')
+                if spoken:
+                    # The child's own voice hook reads that paragraph; it is no part of the result.
+                    _text_file(run / 'review.md', text)
                 entry['observed_identity'] = observed
                 entry['subagents'] = _subagent_report(agent, observed, host.config)
                 limits = (_codex_rate_limits(observed.get('cli_session_id'), child_env)
@@ -826,10 +830,6 @@ def dispatch(request, host_context):
                     fields.pop('cli_session_id', None)
                 if fields:
                     update_session(host.task_context, decision.session_id, run_id, **fields)
-                text, spoken = voice_status.split_tail(text)
-                if spoken:
-                    # The child's own voice hook reads that paragraph; it is no part of the result.
-                    _text_file(run / 'review.md', text)
                 entry.update(_answer(text))
                 if entry['status'] == 'BLOCKED' and not entry.get('reason'):
                     entry['reason'] = entry.get('output', '').strip().split('\n', 1)[0]

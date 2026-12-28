@@ -923,6 +923,12 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual((entry['status'], entry['output']), ('COMPLETED', 'done'), entry)
         self.assertNotIn('\N{NEPTUNE}', Path(entry['artifacts']['output']).read_text())
 
+    def test_a_result_of_another_model_loses_its_voice_paragraph_too(self):
+        _, _, host = self.voiced(tail='\n\n\N{NEPTUNE} Готово.')
+        entry = dispatch(parse_request('codex [MISMATCH]'), host).results[0]
+        self.assertEqual(entry['status'], 'FAILED', entry)
+        self.assertNotIn('\N{NEPTUNE}', Path(entry['artifacts']['output']).read_text())
+
     def test_a_writer_keeps_its_hooks_and_its_voice_paragraph_stays_out_of_the_result(self):
         tail = '\n\n---\n\n\N{NEPTUNE} Скілз. Готово.'
         home, _, host = self.voiced(tail=tail)
