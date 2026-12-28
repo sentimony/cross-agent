@@ -2,8 +2,9 @@
 
 ## 0.0.22 - 2026-12-28
 
-1. `cross-agent` 0.0.22 turns Codex hooks off in `read-only` runs, so a voice summary requested
-   by a user hook stays out of the result. Issue skills-aiassist#397.
+1. `cross-agent` 0.0.22 switches off only the user's `UserPromptSubmit` hooks for a Codex child,
+   so a voice summary requested by one stays out of the result while guards of other events keep
+   running, and keeps more of a non-JSON answer in the failure reason. Issue skills-aiassist#397.
 2. The three platform manifests carry `0.0.22`.
 
 ## 0.0.21 - 2026-12-28

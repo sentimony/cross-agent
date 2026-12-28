@@ -2,10 +2,13 @@
 
 ## 0.0.22 - 2026-12-28
 
-1. A Codex `read-only` run and its resume pass `-c features.hooks=false`: a user hook that asks
-   for a voice summary no longer adds it to the answer or breaks the JSON result. The sentence
-   of 0.0.21 in the brief did not outweigh such a hook. Writer profiles keep the user's hooks,
-   because a hook can guard commands and edits (skills-aiassist#397, item 2).
+1. A Codex child runs with the user's trusted `UserPromptSubmit` hooks switched off through a
+   `hooks.state` override, in every profile and on resume: one that asks for a voice summary no
+   longer adds it to the answer or breaks the JSON result. The sentence of 0.0.21 in the brief
+   did not outweigh such a hook. Hooks of other events, a `PreToolUse` guard among them, keep
+   running (skills-aiassist#397).
+2. The reason `child result is not JSON v1` keeps up to 500 characters of the answer instead of
+   80, so a refusal inside it stays readable (skills-aiassist#397).
 
 ## 0.0.21 - 2026-12-28
 

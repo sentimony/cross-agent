@@ -855,6 +855,27 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual(result['status'], 'FAILED')
         self.assertEqual(result['reason'], 'child result is not JSON v1: All done, no JSON here')
 
+    def test_the_reason_keeps_the_answer_of_a_non_json_result(self):
+        from cross_agent import _answer
+        answer = '{"schema_version": 1, "status": "BLOCKED", "output": "' + 'conflict ' * 20 + '"}'
+        with self.assertRaises(ValueError) as caught:
+            _answer(answer + '\n\nText for a person.')
+        self.assertIn(answer, str(caught.exception))
+
+    def test_dispatch_switches_off_the_prompt_hooks_of_the_child_home(self):
+        home = self.root / 'codex-home'
+        home.mkdir()
+        (home / 'config.toml').write_text(
+            '[hooks.state."/h/hooks.json:user_prompt_submit:0:0"]\ntrusted_hash = "sha256:a"\n')
+        fixture = self.bin / 'codex'
+        fixture.write_text(fixture.read_text().replace(
+            "'output':'done'}", "'output':[a for a in args if a.startswith('hooks.')][0]}", 1))
+        host = replace(self.host, environment=dict(self.host.environment, CODEX_HOME=str(home)))
+        entry = dispatch(parse_request('codex [read]'), host).results[0]
+        self.assertEqual(entry['status'], 'COMPLETED', entry)
+        self.assertEqual(entry['output'],
+                         'hooks.state={"/h/hooks.json:user_prompt_submit:0:0"={enabled=false}}')
+
     def test_fenced_child_result_completes_end_to_end(self):
         fixture = self.bin / 'codex'
         text = fixture.read_text()

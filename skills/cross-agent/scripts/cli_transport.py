@@ -592,16 +592,52 @@ def _codex_git_flags(profile: str) -> list:
     return ["--skip-git-repo-check"] if profile == "full" else []
 
 
-def _codex_hook_flags(profile: str) -> list:
-    """Hooks stay off in a read-only run: the user's own hooks answer to a person, and one
-    that asks for a voice summary puts it into the result whatever the brief says. A writer
-    profile keeps them, because a hook can also guard commands and edits."""
-    return ["-c", "features.hooks=false"] if _canonical(profile) == "read-only" else []
+# A table header of the trust record Codex keeps for each hook in config.toml.
+_CODEX_HOOK_STATE_RE = re.compile(
+    r"""^\s*\[hooks\.state\.("(?:[^"\\]|\\.)*"|'[^']*')\]\s*(?:#.*)?$""")
+
+
+def codex_prompt_hooks(env: Optional[Mapping[str, str]] = None) -> list:
+    """Keys of the user's trusted UserPromptSubmit hooks, from the headers of config.toml.
+
+    Codex runs a user hook only with a trust record, "<source>:<event>:<group>:<index>", so
+    the record names every such hook wherever it is defined. Only table headers are read.
+    """
+    env = os.environ if env is None else env
+    home = env.get("CODEX_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".codex")
+    try:
+        text = (Path(home) / "config.toml").read_text("utf-8", errors="replace")
+    except OSError:
+        return []
+    keys = []
+    for line in text.splitlines():
+        match = _CODEX_HOOK_STATE_RE.match(line)
+        if not match:
+            continue
+        key = match.group(1)
+        try:
+            key = json.loads(key) if key[0] == '"' else key[1:-1]
+        except ValueError:
+            continue
+        if re.search(r":user_prompt_submit:\d+:\d+\Z", key) and key not in keys:
+            keys.append(key)
+    return keys
+
+
+def _codex_prompt_hook_flags(keys) -> list:
+    """Switch off only these hooks for one run: they add text for a reply to a person, such as
+    a request for a voice summary, which no brief outweighs. Codex merges the table into the
+    user's own, so hooks of other events, a PreToolUse guard among them, keep running."""
+    if not keys:
+        return []
+    return ["-c", "hooks.state={%s}" % ", ".join(
+        "%s={enabled=false}" % json.dumps(key, ensure_ascii=False) for key in keys)]
 
 
 def build_run_command(reviewer: str, repo: Path, run_dir: Path,
                       model: str, effort: str, session_id: str,
-                      untrusted=None, *, profile="read-only", context=None) -> list:
+                      untrusted=None, *, profile="read-only", context=None,
+                      prompt_hooks=None) -> list:
     """Build the argv for a fresh review run.
 
     Codex reads the brief from stdin ("-") and writes the final message to
@@ -609,7 +645,8 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
     and uses the runner-generated session_id. Antigravity reads the brief from stdin,
     runs with cwd=repo, and reports its own conversation id, so session_id is unused.
     untrusted lists the paths forced to an untrusted Codex project; None computes them
-    from repo.
+    from repo. prompt_hooks lists the UserPromptSubmit hooks to switch off in every profile;
+    None reads them from the Codex config of this process.
     """
     _validate_common(reviewer, model, effort)
     profile = _canonical(profile)
@@ -622,9 +659,11 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
     if reviewer == "codex":
         if untrusted is None:
             untrusted = codex_untrusted_paths(repo)
+        if prompt_hooks is None:
+            prompt_hooks = codex_prompt_hooks()
         return (["codex", "exec", "--json"] + _codex_git_flags(profile) + ["-s", _CODEX_SANDBOX[profile]]
                 + ["-m", model, "-c", 'model_reasoning_effort="%s"' % effort]
-                + _codex_hook_flags(profile)
+                + _codex_prompt_hook_flags(prompt_hooks)
                 + ["-c", _codex_untrusted_override(untrusted),
                    "-C", str(repo), "-o", str(Path(run_dir) / "review.md"), "-"])
 
@@ -637,13 +676,14 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
 
 def build_resume_command(reviewer: str, repo: Path, run_dir: Path,
                          model: str, effort: str, session_id: str,
-                         untrusted=None, *, profile="read-only", context=None) -> list:
+                         untrusted=None, *, profile="read-only", context=None,
+                         prompt_hooks=None) -> list:
     """Build the argv for a follow-up in an existing reviewer session.
 
     The caller runs it with cwd=repo. Codex resume has no -s/-C flags and would
     inherit a permissive sandbox, so read-only is forced through -c sandbox_mode.
-    Never uses --last: the session is always the explicit UUID. untrusted works as
-    in build_run_command.
+    Never uses --last: the session is always the explicit UUID. untrusted and
+    prompt_hooks work as in build_run_command.
     """
     _validate_common(reviewer, model, effort)
     profile = _canonical(profile)
@@ -656,9 +696,11 @@ def build_resume_command(reviewer: str, repo: Path, run_dir: Path,
     if reviewer == "codex":
         if untrusted is None:
             untrusted = codex_untrusted_paths(repo)
+        if prompt_hooks is None:
+            prompt_hooks = codex_prompt_hooks()
         return (["codex", "exec", "resume", "--json"] + _codex_git_flags(profile) + ["-m", model,
                  "-c", 'model_reasoning_effort="%s"' % effort]
-                + _codex_hook_flags(profile)
+                + _codex_prompt_hook_flags(prompt_hooks)
                 + ["-c", 'sandbox_mode="%s"' % _CODEX_SANDBOX[profile]]
                 + ["-c", _codex_untrusted_override(untrusted)]
                 + ["-o", str(Path(run_dir) / "review.md"), session_id, "-"])

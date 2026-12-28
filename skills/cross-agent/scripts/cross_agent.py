@@ -439,7 +439,7 @@ def _answer(text):
     try:
         value = _loads_result(text)
     except ValueError:
-        raise ValueError('child result is not JSON v1: ' + text.strip()[:80]) from None
+        raise ValueError('child result is not JSON v1: ' + text.strip()[:500]) from None
     if (not isinstance(value, dict) or type(value.get('schema_version')) is not int
             or value.get('schema_version') != 1 or value.get('status') not in STATUSES):
         raise ValueError('invalid child result v1')
@@ -745,7 +745,9 @@ def dispatch(request, host_context):
                                                decision.role, decision.profile, host.policy)
             builder = transport.build_resume_command if resume else transport.build_run_command
             argv = builder(agent.family, Path(host.workspace), run, agent.model, agent.effort,
-                           cli_id, profile=decision.profile, context=context)
+                           cli_id, profile=decision.profile, context=context,
+                           prompt_hooks=(transport.codex_prompt_hooks(env)
+                                         if agent.family == 'codex' else None))
             if agent.family == 'antigravity':
                 transport.check_agy_isolation(env)
             child_env = transport.reviewer_environment(env, agent.family, pass_env=host.pass_env,

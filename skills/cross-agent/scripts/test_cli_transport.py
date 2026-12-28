@@ -1,4 +1,6 @@
+import os
 import unittest
+import unittest.mock
 
 import json
 import shutil
@@ -739,16 +741,31 @@ class FullAccessProfile(unittest.TestCase):
         resume = self.codex(transport.build_resume_command, 'read-only', None)
         self.assertIn('sandbox_mode="read-only"', resume)
 
-    def test_codex_hooks_are_off_in_read_only_and_kept_for_writers(self):
+    def test_only_the_prompt_hooks_are_off_in_every_codex_profile(self):
+        home = self.repo / 'codex-home'
+        home.mkdir()
+        (home / 'config.toml').write_text(
+            '[hooks.state."/h/hooks.json:user_prompt_submit:0:0"]\ntrusted_hash = "sha256:a"\n'
+            '[hooks.state."/h/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:b"\n'
+            "[hooks.state.'/h/b.toml:user_prompt_submit:1:2']\n"
+            '[projects."/x:user_prompt_submit:0:0"]\ntrust_level = "trusted"\n')
+        keys = transport.codex_prompt_hooks({'CODEX_HOME': str(home)})
+        self.assertEqual(keys, ['/h/hooks.json:user_prompt_submit:0:0', '/h/b.toml:user_prompt_submit:1:2'])
+        self.assertEqual(transport.codex_prompt_hooks({'HOME': str(home)}), [])
+        token = ('hooks.state={"/h/hooks.json:user_prompt_submit:0:0"={enabled=false}, '
+                 '"/h/b.toml:user_prompt_submit:1:2"={enabled=false}}')
         pol = policy(self.repo, family='codex', config_isolated=True,
                      actions=('read', 'write-workspace'))
         for builder in (transport.build_run_command, transport.build_resume_command):
-            with self.subTest(builder=builder.__name__):
-                argv = self.codex(builder, 'read-only', None)
-                self.assertEqual(argv[argv.index('features.hooks=false') - 1], '-c')
-                self.assertNotIn('features.hooks=false', self.codex(builder, 'full', full_context()))
-                self.assertNotIn('features.hooks=false', self.codex(
-                    builder, 'no-network', full_context(profile='no-network', pol=pol)))
+            for profile, context in (('read-only', None), ('full', full_context()),
+                                     ('no-network', full_context(profile='no-network', pol=pol))):
+                with self.subTest(builder=builder.__name__, profile=profile):
+                    with unittest.mock.patch.dict(os.environ, {'CODEX_HOME': str(home)}):
+                        argv = self.codex(builder, profile, context)
+                    self.assertEqual(argv[argv.index(token) - 1], '-c')
+                    joined = ' '.join(argv)
+                    for absent in ('features.hooks', 'pre_tool_use', 'bypass-hook-trust'):
+                        self.assertNotIn(absent, joined)
 
     def test_codex_full_skips_the_git_repo_check_and_other_profiles_keep_it(self):
         pol = policy(self.repo, family='codex', config_isolated=True,

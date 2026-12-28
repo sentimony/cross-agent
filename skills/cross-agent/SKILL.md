@@ -156,8 +156,9 @@ The host owns permissions, task classification, installed sources and session id
 3. The launcher uses subprocess argv without a shell and private registry/artifacts.
    Configured vendor CLIs may contact their services only within the user's authorization.
    Secrets and unrelated private material must stay out of briefs and reports.
-4. A Codex `read-only` run starts with Codex hooks off, the user's own hooks included, so a
-   hook that guards reads or commands does not protect it; writer profiles keep the hooks.
+4. For a Codex child the launcher reads the table headers of the user's Codex `config.toml`
+   and switches off only the trusted `UserPromptSubmit` hooks, which write for a person; one
+   that checks prompts does not run on the brief. Other hooks, guards included, keep running.
 5. Profile policy is cooperative containment; it is not an OS boundary against malicious
    same-user code. No live profile or native installation is claimed by this local candidate.
 6. Adapter paths come only from an explicit trusted installed root and entrypoint.

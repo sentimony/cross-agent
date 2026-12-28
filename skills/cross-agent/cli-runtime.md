@@ -82,15 +82,21 @@
    is null without a transcript; the exact launcher figures in `usage.json` are separate.
 5. Native profile, actual provider identity, credits and billing require separate approved
    checks. Fake CLI tests prove process plumbing only; requested argv is not actual identity.
-6. Codex hooks. A `read-only` run and its resume pass `-c features.hooks=false`, so no Codex
-   hook runs, the user's own `~/.codex/hooks.json` included: a `UserPromptSubmit` hook that asks
-   for a voice summary put it into the answer or broke the JSON result, and a sentence in the
-   brief did not outweigh it. A hook that guards reads or commands does not run there either.
-   `no-network` and `full` keep the user's hooks, because such a guard matters for a writer, so
-   a voice summary can still appear in their results. Claude Code `read-only` already runs
-   without hooks (`--safe-mode`). Observed with Codex 0.180.0 on 2026-12-28: a fresh run and an
-   `exec resume` ended with the summary without the override and not with it. A session that
-   already holds such a turn can go on imitating it on resume; use `--new`.
+6. Codex hooks. In every profile, on a fresh run and on resume, the launcher switches off only
+   the user's trusted `UserPromptSubmit` hooks, with
+   `-c hooks.state={"<source>:user_prompt_submit:<group>:<index>"={enabled=false}, ...}`: they add
+   text for a reply to a person, and one that asks for a voice summary put it into the answer or
+   broke the JSON result, whatever the brief said. The keys come from the
+   `[hooks.state."..."]` headers of `<CODEX_HOME or HOME/.codex>/config.toml`. Codex merges the
+   override into the user's table, so every other hook, a `PreToolUse` guard of reads or commands
+   included, keeps its trust and runs. A `UserPromptSubmit` hook that checks prompts does not run
+   on the brief; a hook that runs without a trust record there, such as a managed one, is not
+   switched off (not verified). Observed with Codex 0.180.0 on 2026-12-28 with a read-only run
+   and its resume: no summary, and the guard denied the read. `-c features.hooks=false` is not
+   used, because the guard did not run with it. A session that already holds a turn with the
+   summary can go on imitating it on resume; use `--new`. Claude Code `read-only` runs without
+   hooks (`--safe-mode`); its `no-network` and `full` profiles keep the user's hooks, so a
+   summary can still appear there.
 7. Profile capabilities. "verified" marks a claim backed by a repository test or by an
    observation recorded in `CHANGELOG.md`; "not verified" marks a claim that rests only on
    the flags the launcher sets (checked against fake CLIs) or on no check at all.
