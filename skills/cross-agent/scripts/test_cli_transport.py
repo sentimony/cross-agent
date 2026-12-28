@@ -747,7 +747,7 @@ class FullAccessProfile(unittest.TestCase):
         (home / 'config.toml').write_text(
             '[hooks.state."/h/hooks.json:user_prompt_submit:0:0"]\ntrusted_hash = "sha256:a"\n'
             '[hooks.state."/h/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:b"\n'
-            "[hooks.state.'/h/b.toml:user_prompt_submit:1:2']\n"
+            "[ hooks.state . '/h/b.toml:user_prompt_submit:1:2' ]\n"
             '[projects."/x:user_prompt_submit:0:0"]\ntrust_level = "trusted"\n')
         keys = transport.codex_prompt_hooks({'CODEX_HOME': str(home)})
         self.assertEqual(keys, ['/h/hooks.json:user_prompt_submit:0:0', '/h/b.toml:user_prompt_submit:1:2'])

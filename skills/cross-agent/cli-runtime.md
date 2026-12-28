@@ -87,7 +87,8 @@
    `-c hooks.state={"<source>:user_prompt_submit:<group>:<index>"={enabled=false}, ...}`: they add
    text for a reply to a person, and one that asks for a voice summary put it into the answer or
    broke the JSON result, whatever the brief said. The keys come from the
-   `[hooks.state."..."]` headers of `<CODEX_HOME or HOME/.codex>/config.toml`. Codex merges the
+   `[hooks.state."..."]` headers of `<CODEX_HOME or HOME/.codex>/config.toml`; a record rewritten by hand in another TOML form,
+   such as an inline table, is not found, and its hook stays on. Codex merges the
    override into the user's table, so every other hook, a `PreToolUse` guard of reads or commands
    included, keeps its trust and runs. A `UserPromptSubmit` hook that checks prompts does not run
    on the brief; a hook that runs without a trust record there, such as a managed one, is not
