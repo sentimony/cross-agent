@@ -482,6 +482,15 @@ def _spoken_result(entry):
     return (voice_status.found(list(counts)) or 'Зауважень немає.') + ' Передаю результат автору.'
 
 
+def _drop_spoken_tail(path):
+    """The child's own voice hook reads that paragraph; it is no part of the report, however
+    the run ended. The raw answer stays in stdout.json."""
+    if path.is_file() and not path.is_symlink():
+        text, spoken = voice_status.split_tail(path.read_bytes().decode('utf-8', 'replace'))
+        if spoken:
+            _text_file(path, text)
+
+
 def _say(family, session_id, round_no, run, event, text, env):
     """Speak the status of a read-only run beside its result; a writer speaks for itself."""
     voice_status.speak('%s %s' % (voice_status.opening(family, 'cross-agent', round_no), text),
@@ -793,10 +802,7 @@ def dispatch(request, host_context):
                 entry.setdefault('metadata_errors', []).append(str(exc))
             try:
                 text, observed, reported = _provider(agent.family, run, agent.model, child_env)
-                text, spoken = voice_status.split_tail(text or '')
-                if spoken:
-                    # The child's own voice hook reads that paragraph; it is no part of the result.
-                    _text_file(run / 'review.md', text)
+                text = voice_status.split_tail(text or '')[0]
                 entry['observed_identity'] = observed
                 entry['subagents'] = _subagent_report(agent, observed, host.config)
                 limits = (_codex_rate_limits(observed.get('cli_session_id'), child_env)
@@ -910,6 +916,7 @@ def dispatch(request, host_context):
                         entry.update(status='FAILED', reason='session release failed: ' + str(exc))
             if run is not None:
                 try:
+                    _drop_spoken_tail(run / 'review.md')
                     for path in run.iterdir():
                         if path.is_file():
                             path.chmod(0o600)
