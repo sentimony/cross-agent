@@ -101,7 +101,8 @@
      in `stdout.json`. Any other text after bare JSON still fails the run.
    - The hook is found in `<CODEX_HOME or HOME/.codex>/hooks.json` by its command, which must run
      the adapter of that installed app; its place there is the key. The launcher speaks only when
-     `hooks.state` in `config.toml` holds a trust record of that hook that is not switched off. It
+     `hooks.state` in `config.toml` holds a trust record of that hook that is not switched off,
+     and `features.hooks` is not `false`. It
      reads the file with `tomllib`, so before Python 3.11 nothing is spoken. The hash is not
      recomputed.
    - Every other hook, another `UserPromptSubmit` hook or a `PreToolUse` guard included, keeps its
