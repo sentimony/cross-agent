@@ -744,7 +744,7 @@ class FullAccessProfile(unittest.TestCase):
         self.assertIn('sandbox_mode="read-only"', resume)
 
     def test_only_a_read_only_codex_runs_without_the_chytanka_hook(self):
-        home = self.repo / 'codex-home'
+        home = self.repo.resolve() / 'codex-home'
         home.mkdir()
         token = 'hooks.state={%s={enabled=false}}' % json.dumps(connect(home))
         pol = policy(self.repo, family='codex', config_isolated=True,

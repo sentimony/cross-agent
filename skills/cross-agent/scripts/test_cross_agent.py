@@ -912,6 +912,15 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual(dispatch(parse_request('codex [read]'), host).results[0]['status'], 'FAILED')
         self.assertEqual(self.spoken(home)[-1], 'Codex, cross-agent, раунд 1. Роботу не завершено.')
 
+    def test_a_fenced_result_loses_its_voice_paragraph_too(self):
+        home, _, host = self.voiced(tail='\n```\n\n---\n\n\N{NEPTUNE} Готово.')
+        fixture = self.bin / 'codex'
+        fixture.write_text(fixture.read_text().replace(
+            'write_text(json.dumps(value)', "write_text('```json\\n'+json.dumps(value)"))
+        entry = dispatch(parse_request('codex [read]'), host).results[0]
+        self.assertEqual((entry['status'], entry['output']), ('COMPLETED', 'done'), entry)
+        self.assertNotIn('\N{NEPTUNE}', Path(entry['artifacts']['output']).read_text())
+
     def test_a_writer_keeps_its_hooks_and_its_voice_paragraph_stays_out_of_the_result(self):
         tail = '\n\n---\n\n\N{NEPTUNE} Скілз. Готово.'
         home, _, host = self.voiced(tail=tail)

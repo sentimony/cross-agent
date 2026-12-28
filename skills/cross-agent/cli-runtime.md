@@ -92,14 +92,17 @@
      Important. Передаю результат автору.`). `scripts/voice_status.py` runs the adapter named by the
      hook's own command, so the app's switches, voices and queue apply. Findings are counted only
      from one `Summary: Critical <n> | Important <n> | Minor <n>` line of the output; without it the
-     status is `Відповідь готова`.
+     status is `Відповідь готова`. Nothing is printed on stderr: `run --dry-run` shows the
+     recipients, models and efforts before a run.
    - `no-network` and `full`: the child keeps every hook and speaks for itself through its own
      `Stop` hook. The brief puts the paragraph after the JSON object, and the launcher takes a
      trailing paragraph with a voice label off `output` and `review.md`; the raw event stream stays
      in `stdout.json`. Any other text after the JSON still fails the run.
-   - The hook is found by its command in `<CODEX_HOME or HOME/.codex>/hooks.json` and its trust key
-     in the `[hooks.state."..."]` headers of `config.toml`. A record rewritten by hand in another
-     TOML form is not found: the hook then stays on and the launcher speaks no status.
+   - The hook is found by its command in `<CODEX_HOME or HOME/.codex>/hooks.json`, and its place
+     there is the key. The launcher speaks only when `config.toml` holds a
+     `[hooks.state."<key>"]` table of that hook with a `trusted_hash` and without
+     `enabled = false`. It does not recompute the hash; a record in another TOML form means
+     silence.
    - Every other hook, another `UserPromptSubmit` hook or a `PreToolUse` guard included, keeps its
      trust and runs in every profile. Observed with Codex 0.180.0 on 2026-12-28: the argv of a
      `no-network` run, and of the same override in a read-only run and its resume; both synthetic
