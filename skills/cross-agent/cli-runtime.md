@@ -82,7 +82,38 @@
    is null without a transcript; the exact launcher figures in `usage.json` are separate.
 5. Native profile, actual provider identity, credits and billing require separate approved
    checks. Fake CLI tests prove process plumbing only; requested argv is not actual identity.
-6. Profile capabilities. "verified" marks a claim backed by a repository test or by an
+6. Voice. [Chytanka](https://github.com/ihororlovskyi/chytanka) is a macOS app that reads short
+   agent summaries aloud in Ukrainian; its `UserPromptSubmit` hook asks for a paragraph at the end
+   of the answer, which broke the JSON result.
+   - `read-only`: a Codex child runs without that one hook, on a fresh run and on resume, through
+     `-c hooks.state={"<source>:user_prompt_submit:<group>:<index>"={enabled=false}}`. The
+     launcher speaks for the recipient instead, when the child starts (`Codex, cross-agent, раунд
+     1. Починаю рев'ю. Модель gpt-6.2-sol, effort medium.`) and when it ends (`Знайдено два
+     Important. Передаю результат автору.`). `scripts/voice_status.py` runs the adapter of the app
+     installed in `/Applications` or `~/Applications`, never another script named in
+     `hooks.json`, so the app's switches, voices and queue apply. Findings are counted only
+     from one `Summary: Critical <n> | Important <n> | Minor <n>` line of the output; without it the
+     status is `Відповідь готова`. Nothing is printed on stderr: `run --dry-run` shows the
+     recipients, models and efforts before a run.
+   - `no-network` and `full`: the child keeps every hook and speaks for itself through its own
+     `Stop` hook. The brief puts the paragraph after the JSON object, and the launcher takes a
+     trailing paragraph with a voice label off `output` and `review.md`; the raw event stream stays
+     in `stdout.json`. Any other text after bare JSON still fails the run.
+   - The hook is found in `<CODEX_HOME or HOME/.codex>/hooks.json` by its command, which must run
+     the adapter of that installed app; its place there is the key. The launcher speaks only when
+     `hooks.state` in `config.toml` holds a trust record of that hook that is not switched off,
+     and `features.hooks` is not `false`. It
+     reads the file with `tomllib`, so before Python 3.11 nothing is spoken. The hash is not
+     recomputed.
+   - Every other hook, another `UserPromptSubmit` hook or a `PreToolUse` guard included, keeps its
+     trust and runs in every profile. Observed with Codex 0.180.0 on 2026-12-28: the argv of a
+     `no-network` run, and of the same override in a read-only run and its resume; both synthetic
+     hooks ran, the guard denied the read, and only the writer's answer had the paragraph.
+     `-c features.hooks=false` is not used, because the guard did not run with it.
+   - A missing app or a failing adapter changes neither the status nor the exit code; an adapter
+     that hangs holds the launcher for at most 5 seconds per status. Claude Code `read-only` runs
+     without hooks (`--safe-mode`).
+7. Profile capabilities. "verified" marks a claim backed by a repository test or by an
    observation recorded in `CHANGELOG.md`; "not verified" marks a claim that rests only on
    the flags the launcher sets (checked against fake CLIs) or on no check at all.
 

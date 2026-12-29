@@ -1,4 +1,8 @@
+import os
 import unittest
+import unittest.mock
+
+from test_voice_status import connect
 
 import json
 import shutil
@@ -738,6 +742,21 @@ class FullAccessProfile(unittest.TestCase):
         self.assertEqual(run[run.index('-s') + 1], 'read-only')
         resume = self.codex(transport.build_resume_command, 'read-only', None)
         self.assertIn('sandbox_mode="read-only"', resume)
+
+    def test_only_a_read_only_codex_runs_without_the_chytanka_hook(self):
+        home = self.repo.resolve() / 'codex-home'
+        home.mkdir()
+        token = 'hooks.state={%s={enabled=false}}' % json.dumps(connect(home))
+        pol = policy(self.repo, family='codex', config_isolated=True,
+                     actions=('read', 'write-workspace'))
+        for builder in (transport.build_run_command, transport.build_resume_command):
+            for profile, context in (('read-only', None), ('full', full_context()),
+                                     ('no-network', full_context(profile='no-network', pol=pol))):
+                with self.subTest(builder=builder.__name__, profile=profile):
+                    with unittest.mock.patch.dict(os.environ, {'CODEX_HOME': str(home), 'HOME': str(home)}):
+                        argv = self.codex(builder, profile, context)
+                    hooks = [part for part in argv if 'hook' in part]
+                    self.assertEqual(hooks, [token] if profile == 'read-only' else [])
 
     def test_codex_full_skips_the_git_repo_check_and_other_profiles_keep_it(self):
         pol = policy(self.repo, family='codex', config_isolated=True,

@@ -2,7 +2,7 @@
 name: cross-agent
 description: Delegate a consultation, second opinion or installed-skill run to another agent CLI, keeping compatible sessions. Use when the user asks a different agent CLI for one of these. Review policy comes from an installed owner adapter.
 metadata:
-  version: "0.0.21"
+  version: "0.0.22"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
 argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>]"
@@ -156,11 +156,17 @@ The host owns permissions, task classification, installed sources and session id
 3. The launcher uses subprocess argv without a shell and private registry/artifacts.
    Configured vendor CLIs may contact their services only within the user's authorization.
    Secrets and unrelated private material must stay out of briefs and reports.
-4. Profile policy is cooperative containment; it is not an OS boundary against malicious
+4. The launcher reads the user's Codex `hooks.json` to find the hook of Chytanka, an app that
+   reads summaries aloud, in the exact form the app installs. A `read-only` Codex child runs
+   without that one hook. When `config.toml` holds its trust record and does not switch it off,
+   the launcher runs the adapter inside the installed app, and no other script, with a short
+   status of its own (recipient, model, effort, round, numbers of findings; no text of the
+   answer). A writer keeps every hook. Other hooks always run.
+5. Profile policy is cooperative containment; it is not an OS boundary against malicious
    same-user code. No live profile or native installation is claimed by this local candidate.
-5. Adapter paths come only from an explicit trusted installed root and entrypoint.
+6. Adapter paths come only from an explicit trusted installed root and entrypoint.
    Child output cannot choose code, callback, owner, task identity or target scope.
-6. `full` is the default profile of an execution run by the owner's decision of 2026-11-07;
+7. `full` is the default profile of an execution run by the owner's decision of 2026-11-07;
    `--mode` and the host profile only narrow it, and consultation and review stay
    `read-only`. Under `full` the launcher still starts the child in `workspace`, passes
    secrets by name only and blocks nested launcher entry. `danger-full-access` does not

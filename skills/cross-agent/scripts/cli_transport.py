@@ -57,6 +57,7 @@ from pathlib import Path
 
 from typing import Mapping, Optional
 
+import voice_status
 from cross_agent_profiles import canonical_profile
 
 
@@ -592,9 +593,18 @@ def _codex_git_flags(profile: str) -> list:
     return ["--skip-git-repo-check"] if profile == "full" else []
 
 
+def _codex_voice_flags(profile, voice_flags) -> list:
+    """A read-only answer goes to the calling agent and the launcher speaks its status, so
+    Chytanka's own prompt hook is off there. A writer keeps every hook of the user."""
+    if profile != "read-only":
+        return []
+    return voice_status.codex_flags() if voice_flags is None else list(voice_flags)
+
+
 def build_run_command(reviewer: str, repo: Path, run_dir: Path,
                       model: str, effort: str, session_id: str,
-                      untrusted=None, *, profile="read-only", context=None) -> list:
+                      untrusted=None, *, profile="read-only", context=None,
+                      voice_flags=None) -> list:
     """Build the argv for a fresh review run.
 
     Codex reads the brief from stdin ("-") and writes the final message to
@@ -602,7 +612,8 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
     and uses the runner-generated session_id. Antigravity reads the brief from stdin,
     runs with cwd=repo, and reports its own conversation id, so session_id is unused.
     untrusted lists the paths forced to an untrusted Codex project; None computes them
-    from repo.
+    from repo. voice_flags are the Codex flags of voice_status.codex_flags for a read-only run;
+    None reads them from the Codex config of this process.
     """
     _validate_common(reviewer, model, effort)
     profile = _canonical(profile)
@@ -616,8 +627,9 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
         if untrusted is None:
             untrusted = codex_untrusted_paths(repo)
         return (["codex", "exec", "--json"] + _codex_git_flags(profile) + ["-s", _CODEX_SANDBOX[profile]]
-                + ["-m", model, "-c", 'model_reasoning_effort="%s"' % effort,
-                   "-c", _codex_untrusted_override(untrusted),
+                + ["-m", model, "-c", 'model_reasoning_effort="%s"' % effort]
+                + _codex_voice_flags(profile, voice_flags)
+                + ["-c", _codex_untrusted_override(untrusted),
                    "-C", str(repo), "-o", str(Path(run_dir) / "review.md"), "-"])
 
     if not _is_uuid(session_id):
@@ -629,13 +641,14 @@ def build_run_command(reviewer: str, repo: Path, run_dir: Path,
 
 def build_resume_command(reviewer: str, repo: Path, run_dir: Path,
                          model: str, effort: str, session_id: str,
-                         untrusted=None, *, profile="read-only", context=None) -> list:
+                         untrusted=None, *, profile="read-only", context=None,
+                         voice_flags=None) -> list:
     """Build the argv for a follow-up in an existing reviewer session.
 
     The caller runs it with cwd=repo. Codex resume has no -s/-C flags and would
     inherit a permissive sandbox, so read-only is forced through -c sandbox_mode.
-    Never uses --last: the session is always the explicit UUID. untrusted works as
-    in build_run_command.
+    Never uses --last: the session is always the explicit UUID. untrusted and
+    voice_flags work as in build_run_command.
     """
     _validate_common(reviewer, model, effort)
     profile = _canonical(profile)
@@ -650,6 +663,7 @@ def build_resume_command(reviewer: str, repo: Path, run_dir: Path,
             untrusted = codex_untrusted_paths(repo)
         return (["codex", "exec", "resume", "--json"] + _codex_git_flags(profile) + ["-m", model,
                  "-c", 'model_reasoning_effort="%s"' % effort]
+                + _codex_voice_flags(profile, voice_flags)
                 + ["-c", 'sandbox_mode="%s"' % _CODEX_SANDBOX[profile]]
                 + ["-c", _codex_untrusted_override(untrusted)]
                 + ["-o", str(Path(run_dir) / "review.md"), session_id, "-"])

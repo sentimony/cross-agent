@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.22 - 2026-12-28
+
+1. `cross-agent` 0.0.22 keeps the spoken paragraph of the Chytanka hook out of the result and
+   speaks a short status beside it; every other hook keeps running, and a writer keeps all of
+   them. The failure reason keeps more of a non-JSON answer. Issue skills-aiassist#397.
+2. The three platform manifests carry `0.0.22`.
+
 ## 0.0.21 - 2026-12-28
 
 1. `cross-agent` 0.0.21 marks a Codex refusal without one tool call with `no_work: true` and
