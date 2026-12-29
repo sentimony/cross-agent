@@ -110,8 +110,9 @@
      `no-network` run, and of the same override in a read-only run and its resume; both synthetic
      hooks ran, the guard denied the read, and only the writer's answer had the paragraph.
      `-c features.hooks=false` is not used, because the guard did not run with it.
-   - A missing app or a failing adapter changes neither the status nor the exit code. Claude Code
-     `read-only` runs without hooks (`--safe-mode`).
+   - A missing app or a failing adapter changes neither the status nor the exit code; an adapter
+     that hangs holds the launcher for at most 5 seconds per status. Claude Code `read-only` runs
+     without hooks (`--safe-mode`).
 7. Profile capabilities. "verified" marks a claim backed by a repository test or by an
    observation recorded in `CHANGELOG.md`; "not verified" marks a claim that rests only on
    the flags the launcher sets (checked against fake CLIs) or on no check at all.
