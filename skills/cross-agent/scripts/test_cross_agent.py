@@ -17,7 +17,7 @@ from cross_agent_request import load_config, parse_request
 
 from cross_agent_state import TaskContext
 
-from test_voice_status import connect, heard
+from test_voice_status import connect, heard, speaks
 
 # The fake codex reports the model and effort it was launched with.
 SESSION_META = ("print(json.dumps({'type':'session_meta','payload':{'model':args[args.index('-m')+1],"
@@ -884,6 +884,7 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
     def spoken(self, home):
         return [event['last_assistant_message'][2:] for _, event in heard(home)]
 
+    @speaks
     def test_a_read_only_run_is_spoken_beside_an_unchanged_result(self):
         report = 'Summary: Critical 0 | Important 2 | Minor 1\nDetails.'
         home, key, host = self.voiced(repr(report))
@@ -908,9 +909,14 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
                  'Зауважень немає. Передаю результат автору.'),
                 ({'status': 'COMPLETED', 'output': 'Summary: Critical %s | Important 0 | Minor 0' % ('9' * 5000)},
                  'Відповідь готова. Передаю результат автору.'),
+                ({'status': 'COMPLETED', 'output': 'Summary: Critical 0 | Important 1 | Minor 0\r\nx'},
+                 'Знайдено один Important. Передаю результат автору.'),
                 ({'status': 'USER_INPUT_REQUIRED'}, 'Потрібне рішення автора.'),
                 ({'status': 'FAILED'}, 'Роботу не завершено.')):
             self.assertEqual(_spoken_result(entry), expected)
+
+    @speaks
+    def test_a_failed_read_only_run_is_spoken(self):
         home, _, host = self.voiced(tail=' and no JSON')
         self.assertEqual(dispatch(parse_request('codex [read]'), host).results[0]['status'], 'FAILED')
         self.assertEqual(self.spoken(home)[-1], 'Codex, cross-agent, раунд 1. Роботу не завершено.')
