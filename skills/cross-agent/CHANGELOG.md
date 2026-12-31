@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.25 - 2026-12-31
+
+1. Describe the delegated report by its JSON fields, assignment language and calling agent.
+   Keep hook-requested voice summaries separate from the parsed report.
+
 ## 0.0.24 - 2026-12-31
 
 1. Report Codex MCP access as unverified and identify Claude Code's flag-based denial.
