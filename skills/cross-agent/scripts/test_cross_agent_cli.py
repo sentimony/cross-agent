@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -134,7 +135,6 @@ print(json.dumps({'status': 'SUCCESS', 'conversation_id': '11111111-2222-3333-44
                 for explicit in (False, True):
                     with self.subTest(family=family, profile=profile, explicit=explicit):
                         state = self.state()
-                        import shutil
                         if state.exists():
                             shutil.rmtree(state)
                         with patch.dict(os.environ, {'HOME': str(self.home)}):
@@ -980,7 +980,6 @@ print(json.dumps(dict(session_id=sid, model='claude-opus-5-5', effort='low', res
         args = ('--repo', str(self.repo), '--mode', 'read-only', *self.brief(), 'codex sol low')
         result, first = self.run_cli('run', *args)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        import shutil
         shutil.rmtree(self.repo / '.git')  # the workspace is no repository any more
         result, doc = self.run_cli('run', *args)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
