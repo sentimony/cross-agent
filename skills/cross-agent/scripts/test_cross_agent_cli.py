@@ -232,6 +232,23 @@ print(json.dumps({'status': 'SUCCESS', 'conversation_id': '11111111-2222-3333-44
         self.assertFalse(doc['recipients'][0]['available'], result.stdout)
         self.assertTrue(json.loads(registry.read_text())['sessions'][sid]['require_mcp_isolation'])
 
+    def test_re_adoption_tightens_mcp_requirement(self):
+        provider = '00000000-0000-4000-8000-000000000002'
+        _, doc = self.run_cli('init-host', '--repo', str(self.repo), '--host-family',
+                              'claude-code', '--conversation-id', 'tighten')
+        path = Path(doc['host_context'])
+        host = json.loads(path.read_text())
+        adopt = ['adopt', '--mode', 'read-only', provider, 'codex sol low [work]']
+        _, first = self.run_cli(*adopt)
+        path.write_text(json.dumps(dict(host, require_mcp_isolation=True)))
+        _, second = self.run_cli(*adopt)
+        self.assertEqual(first['session_id'], second['session_id'])
+        path.write_text(json.dumps(host))
+        result, doc = self.run_cli('run', '--session', first['session_id'], '--kind',
+                                   'consultation', *self.brief(), 'codex sol low')
+        self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE', result.stdout)
+        self.assertIn('MCP isolation', doc['results'][0]['reason'])
+
     def test_duplicate_mcp_requirement_is_refused(self):
         host = cli.host_document(self.repo, 'claude-code', 'mcp-test')
         path = self.root / 'duplicate.json'

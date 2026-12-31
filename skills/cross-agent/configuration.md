@@ -4,7 +4,7 @@
 configuration paths and creates no subprocesses or files. CLI installation and PATH
 presence grant no permission to use an agent.
 
-## Request syntax
+## Host MCP requirement
 
 The trusted host JSON may set boolean `require_mcp_isolation`, default `false`.
 `true` returns `UNAVAILABLE` before starting any agent CLI: no adapter has verified MCP
@@ -15,6 +15,8 @@ Repair malformed host JSON before refreshing it. Adopting an external session bi
 its host requirement without starting an agent. Re-adoption can tighten that requirement,
 and a later host with the flag off cannot relax it. Fresh launches only create sessions
 with the requirement off because required isolation is unavailable. This is separate from the `no-network` profile's host policy.
+
+## Request syntax
 
 Both forms normalize to the same request:
 
