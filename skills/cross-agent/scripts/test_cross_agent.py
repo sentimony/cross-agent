@@ -838,7 +838,8 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
                     "handoff={'question':'Який?','options':['А','Б'],"
                     "'evidence':[],'consultants':[]})\n")
         fixture.write_text(text.replace(marker, decision + marker))
-        entry = dispatch(parse_request('codex [Відповідь українською]'), host).results[0]
+        with mock.patch('voice_status.tomllib', None):
+            entry = dispatch(parse_request('codex [Відповідь українською]'), host).results[0]
         self.assertEqual(entry['status'], 'USER_INPUT_REQUIRED')
         self.assertEqual(entry['output'], 'Оберіть варіант')
         self.assertEqual(entry['handoff'], {'question': 'Який?', 'options': ['А', 'Б'],
