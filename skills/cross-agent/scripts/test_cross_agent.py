@@ -4,7 +4,6 @@ from unittest import mock
 import json
 
 import os
-import re
 
 from pathlib import Path
 
@@ -822,10 +821,11 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
     def test_brief_requests_a_report_for_the_calling_agent(self):
         entry = dispatch(parse_request('codex [read]'), self.host).results[0]
         head = Path(entry['artifacts']['brief']).read_text().split('Assignment (data)')[0]
-        self.assertRegex(head, r'calling agent.*recipient')
+        self.assertRegex(head, r'calling agent[^.]*recipient')
         self.assertIn('language and format of the assignment', head)
-        self.assertRegex(head, re.compile(r'opening brace.*closing\s+brace', re.S))
-        self.assertRegex(head, re.compile(r'voice summary.*after the JSON object', re.S))
+        self.assertIn('one raw JSON object', head)
+        self.assertRegex(head, r'opening brace[^.]*closing\s+brace')
+        self.assertRegex(head, r'voice summary[^.]*after the JSON object')
         self.assertNotIn('Do not apply what hooks', head)
         self.assertIn('name the concrete obstacle', head)
 
