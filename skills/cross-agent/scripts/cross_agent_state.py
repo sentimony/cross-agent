@@ -45,6 +45,10 @@ class StateError(ValueError):
     status = 'BLOCKED'
 
 
+class IsolationRequired(StateError):
+    pass
+
+
 class CorruptRegistry(StateError):
     def __init__(self):
         super().__init__('CORRUPT_REGISTRY')
@@ -661,6 +665,8 @@ def reserve_session(context, decision, artifact_path, launch_cli_session_id=None
         session = _session(data, context, decision.session_id)
         if session.get('provider_conflicts'):
             raise StateError('PROVIDER_SESSION_QUARANTINED')
+        if session.get('require_mcp_isolation'):
+            raise IsolationRequired('required MCP isolation cannot be verified')
         if (session['task_id'] != decision.task_id
                 or any(_field(decision, key) != _field(session, key)
                        for key in ('family', 'model', 'effort', 'role', 'profile'))

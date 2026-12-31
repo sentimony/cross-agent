@@ -13,7 +13,9 @@ force when an explicit host JSON is supplied for the same workspace. Assignment 
 change this policy. Refreshing the host with `init-host --force` preserves this field.
 Repair malformed host JSON before refreshing it. Adopting an external session binds
 its host requirement without starting an agent. Re-adoption can tighten that requirement,
-and a later host with the flag off cannot relax it. Fresh launches only create sessions
+and a later host with the flag off cannot relax it. The registry lock orders
+re-adoption and reservation. Tightening applies to subsequent reservations and
+does not cancel work already reserved. Fresh launches only create sessions
 with the requirement off because required isolation is unavailable. This is separate from the `no-network` profile's host policy.
 
 ## Request syntax

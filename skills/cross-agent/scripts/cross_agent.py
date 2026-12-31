@@ -901,7 +901,7 @@ def dispatch(request, host_context):
             # SIGTERM or Ctrl-C before the child exists (after the run was reserved).
             entry.update(status='CANCELLED', reason='SIGNAL')
             cancelled = True
-        except UnavailableError as exc:
+        except (UnavailableError, state_store.IsolationRequired) as exc:
             entry.update(status='UNAVAILABLE', reason=str(exc))
         except StateError as exc:
             entry.update(status='BLOCKED', reason=str(exc))

@@ -986,6 +986,26 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         self.assertEqual(result['status'], 'COMPLETED')
         self.assertEqual(result['output'], 'done')
 
+    def test_re_adoption_between_selection_and_reservation(self):
+        from cross_agent_request import resolve_agents
+        from cross_agent_state import adopt_session, reserve_session
+        agent = resolve_agents(parse_request('codex [x]'), self.host.config, 'claude')[0]
+        context = self.host.task_context
+        provider = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+        sid = adopt_session(context, agent, provider)
+
+        def tighten(*args, **kwargs):
+            adopt_session(context, agent, provider, require_mcp_isolation=True)
+            return reserve_session(*args, **kwargs)
+
+        with mock.patch('cross_agent.reserve_session', side_effect=tighten) as reserve, \
+                mock.patch('cross_agent._process') as process:
+            entry = dispatch(parse_request('codex [read] --session ' + sid), self.host).results[0]
+            reserve.assert_called_once()
+            process.assert_not_called()
+        self.assertEqual(entry['status'], 'UNAVAILABLE', entry)
+        self.assertIn('MCP isolation', entry['reason'])
+
     def test_adopted_per_round_session_total_is_never_complete(self):
         from cross_agent_request import resolve_agents
         from cross_agent_state import adopt_session
