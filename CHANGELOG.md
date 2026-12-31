@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.25 - 2026-12-31
+
+1. `cross-agent` 0.0.23 keeps explicit consultations read-only, named resumes included, and
+   reports a corrupt registry as `BLOCKED` before the recipient starts. Issue skills-aiassist#534.
+2. `cross-agent` 0.0.24 reports Codex MCP access as unverified and refuses a launch that
+   requires verified MCP isolation. Issue skills-aiassist#535.
+3. `cross-agent` 0.0.25 describes the delegated report by its JSON fields, assignment language
+   and calling agent. Issue skills-aiassist#542.
+4. The three platform manifests carry `0.0.25`. The last tag is `v0.0.21`: the plugin 0.0.22
+   below was merged without a tag, and the plugin skipped 0.0.23 and 0.0.24, so this release
+   delivers the changes of all four skill versions.
+
 ## 0.0.22 - 2026-12-28
 
 1. `cross-agent` 0.0.22 keeps the spoken paragraph of the Chytanka hook out of the result and
