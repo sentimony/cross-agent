@@ -1109,6 +1109,27 @@ print(json.dumps({'session_id':sid,'model':'claude-opus-5-5','effort':'low','res
                       result.warnings)
         self.assertEqual(entry['output'], 'done')
 
+    def test_required_mcp_isolation_refuses_all_supported_profiles_before_process(self):
+        agents = {
+            'codex': ('gpt-6.2-sol', ('read-only', 'no-network', 'full')),
+            'claude-code': ('claude-opus-5-5', ('read-only', 'no-network', 'full')),
+            'antigravity': ('gemini-4-argon', ('read-only',)),
+        }
+        for family, (model, profiles) in agents.items():
+            for profile in profiles:
+                with self.subTest(family=family, profile=profile):
+                    role = 'consultation' if profile == 'read-only' else 'execution'
+                    config = {'schema_version': 1, 'agents': {family: {
+                        'models': {model: ['low']}, 'default_model': model, 'default_effort': 'low',
+                        'profiles': list(profiles), 'capabilities': {p: 'supported' for p in profiles}}}}
+                    host = replace(self.host, config=load_config(host_config=config, role=role, profile=profile),
+                                   require_mcp_isolation=True)
+                    with mock.patch('cross_agent._process') as process:
+                        entry = dispatch(parse_request(f'{family} {model} low [work]'), host).results[0]
+                        self.assertEqual(entry['status'], 'UNAVAILABLE', entry)
+                        self.assertIn('MCP isolation', entry['reason'])
+                        process.assert_not_called()
+
     def test_codex_full_run_needs_no_policy_and_does_not_warn(self):
         host = self.writer_host('full')
         result = dispatch(parse_request('codex sol low [work]'), host)
@@ -1146,6 +1167,18 @@ print(json.dumps({'session_id':sid,'model':'claude-opus-5-5','effort':'low','res
         entry = dispatch(parse_request('codex sol low [work]'), self.writer_host('no-network')).results[0]
         self.assertEqual(entry['status'], 'UNAVAILABLE')
         self.assertIn('execution needs verified scoped host policy', entry['reason'])
+
+    def test_claude_no_network_without_host_policy_is_unavailable(self):
+        config = {'schema_version': 1, 'agents': {'claude-code': {
+            'models': {'claude-opus-5-5': ['low']}, 'default_model': 'claude-opus-5-5',
+            'default_effort': 'low', 'profiles': ['no-network'],
+            'capabilities': {'no-network': 'supported'}}}}
+        host = replace(self.host, config=load_config(host_config=config, role='execution', profile='no-network'))
+        with mock.patch('cross_agent._process') as process:
+            entry = dispatch(parse_request('claude opus low [work]'), host).results[0]
+            self.assertEqual(entry['status'], 'UNAVAILABLE')
+            self.assertIn('execution needs verified scoped host policy', entry['reason'])
+            process.assert_not_called()
 
     def test_default_recipients_skip_unsupported_families(self):
         config = {'schema_version': 1, 'agents': {

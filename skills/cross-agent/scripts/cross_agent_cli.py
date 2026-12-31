@@ -22,7 +22,7 @@ import cli_transport as transport
 import cross_agent_state as state_store
 from cross_agent_profiles import PROFILES, effective_role_profile, profile_grants
 from cross_agent_request import (FAMILIES, FORM_HINT, UnavailableError, default_groups, load_config,
-                                 parse_request, reject_duplicate_recipients, resolve_agents)
+                                 parse_request, reject_duplicate_recipients, resolve_agents, _pairs)
 from cross_agent_state import StateError, TaskContext
 
 SUBCOMMANDS = ('run', 'status', 'adopt', 'init-host', 'cancel', 'wait', 'show')
@@ -163,6 +163,10 @@ def _preview_session(entry, request, group, host, agent, carry):
         entry['session'] = {'action': 'blocked', 'reason': decision.reason}
         if decision.detail:
             entry['session']['detail'] = decision.detail
+        return
+    if decision.resume and carry['registry'][0]['sessions'][decision.session_id].get('require_mcp_isolation', False):
+        entry.update(available=False, reason='required MCP isolation cannot be verified')
+        entry['session'] = {'action': 'blocked', 'reason': entry['reason']}
         return
     if decision.resume and not decision.cli_session_id:
         # The run refuses this resume with UNAVAILABLE, so the preview must not promise it.
@@ -453,12 +457,21 @@ def _object(document, path):
 def _load_host_document(args, create_state):
     """Return the raw host document and the state directory used for a default one."""
     if args.host_context:
-        return _object(json.loads(Path(args.host_context).read_text('utf-8')), args.host_context)
+        raw = _object(json.loads(Path(args.host_context).read_text('utf-8'), object_pairs_hook=_pairs), args.host_context)
+        workspace = raw.get('workspace')
+        if isinstance(workspace, str):
+            stored = state_dir(Path(workspace).resolve()) / 'host.json'
+            if stored.is_file():
+                saved = _object(json.loads(stored.read_text('utf-8'), object_pairs_hook=_pairs), stored)
+                saved_requirement = saved.get('require_mcp_isolation', False)
+                if type(saved_requirement) is not bool or saved_requirement:
+                    raw['require_mcp_isolation'] = saved_requirement
+        return raw
     repo = Path(args.repo or os.getcwd()).resolve()
     state = state_dir(repo)
     stored = state / 'host.json'
     if stored.is_file():
-        raw = _object(json.loads(stored.read_text('utf-8')), stored)
+        raw = _object(json.loads(stored.read_text('utf-8'), object_pairs_hook=_pairs), stored)
         task = raw.get('task_context')
         if (not isinstance(task, dict) or not isinstance(raw.get('workspace'), str)
                 or not isinstance(task.get('repo'), str)

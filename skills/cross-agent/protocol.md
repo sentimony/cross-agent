@@ -77,7 +77,9 @@
    `plan_type`), or `null` when that event carries none, without data, and for other
    families. There is no snapshot before the run, so no delta or warning threshold.
    Each recipient result has `profile` (canonical name), `granted` (`write`, `network`,
-   `git_write`, `mcp`, `basis`; null for a family without an adapter), `actions_observed`
+   `git_write`, `mcp`, `basis`, and Claude Code `mcp_basis`; null for a family without an
+   adapter). Codex `mcp` is `not_verified`; Claude Code `denied` has `mcp_basis` of
+   `launcher_flags`, describing flags rather than observed isolation. `actions_observed`
    (always null: actions are not detected) and `subagents` (`observed`, `unexpected`; null
    when the adapter cannot see them). A Codex `no-network` recipient adds
    `codex no-network: sandbox workspace-write, no network, no write access to .git` to the

@@ -206,6 +206,7 @@ def _validate(data):
                     or session['status'] not in ('idle', 'running', 'completed', 'failed', 'blocked')
                     or session['cli_session_id'] == ''
                     or type(session.get('explicit_consultation', False)) is not bool
+                    or type(session.get('require_mcp_isolation', False)) is not bool
                     or (session.get('explicit_consultation') and session['profile'] != 'read-only')
                     or type(session.get('adopted', False)) is not bool):
                 raise ValueError()

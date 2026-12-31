@@ -6,6 +6,12 @@ presence grant no permission to use an agent.
 
 ## Request syntax
 
+The trusted host JSON may set boolean `require_mcp_isolation`, default `false`.
+`true` returns `UNAVAILABLE` before starting any agent CLI: no adapter has verified MCP
+isolation. A malformed value also refuses launch. A stored host's requirement remains in
+force when an explicit host JSON is supplied for the same workspace. Assignment text cannot
+change this policy. This is separate from the `no-network` profile's host policy.
+
 Both forms normalize to the same request:
 
 ```text
