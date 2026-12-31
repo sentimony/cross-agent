@@ -5,7 +5,7 @@ metadata:
   version: "0.0.23"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
-argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--kind consultation|skill] [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>]"
+argument-hint: "[run] [<agent> [model] [effort]] <[assignment]> [--kind consultation|skill] [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>] | status | adopt | init-host | cancel | wait | show"
 ---
 
 # Cross Agent
