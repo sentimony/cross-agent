@@ -2,7 +2,7 @@
 name: cross-agent
 description: Delegate a consultation, second opinion or installed-skill run to another agent CLI, keeping compatible sessions. Use when the user asks a different agent CLI for one of these. Review policy comes from an installed owner adapter.
 metadata:
-  version: "0.0.23"
+  version: "0.0.24"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
 argument-hint: "[run] [<agent> [model] [effort]] <[assignment]> [--kind consultation|skill] [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>] | status | adopt | init-host | cancel | wait | show"
@@ -145,8 +145,11 @@ The host owns permissions, task classification, installed sources and session id
    When the owner adapter refuses a finished report, the result is `FAILED` with
    `owner_stage` (`validate` or `intake`), the reviewer's `output` kept, and the adapter's
    cut stderr or structured `reason` in `owner_error` and `run.log`; a `FAILED` result without `owner_stage` is not that refusal: read `reason`.
-   Each result records `profile`, `granted` (what the launcher's flags allow, not what the
-   child did) and `actions_observed: null`.
+   Each result records `profile`, `granted` and `actions_observed: null`. Codex MCP access is
+   `not_verified`; Claude Code's `denied` describes launcher flags (`launcher_flags`), not
+   observed isolation. Antigravity has no grant report. No adapter has verified MCP isolation.
+   Trusted host `require_mcp_isolation: true` refuses the run before CLI launch; omit it or
+   set `false` for ordinary launches. See [configuration.md](configuration.md).
    For `BLOCKED` caused by `INCOMPATIBLE_SESSION` and for `FAILED` caused by `TIMEOUT`, transfer
    state to a new session, for example with an optional, separately installed checkpoint skill.
 

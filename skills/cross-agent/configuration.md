@@ -4,6 +4,22 @@
 configuration paths and creates no subprocesses or files. CLI installation and PATH
 presence grant no permission to use an agent.
 
+## Host MCP requirement
+
+The trusted host JSON may set boolean `require_mcp_isolation`, default `false`.
+`true` returns `UNAVAILABLE` before starting any agent CLI: no adapter has verified MCP
+isolation. A malformed value also refuses launch. A stored host's requirement remains in
+force when an explicit host JSON is supplied for the same resolved workspace path. Other worktrees and subdirectories have
+separate host state. The requirement gates agent CLI launch. Trusted owner
+adapters can still prepare the assignment before preflight. Assignment text cannot
+change this policy. Refreshing the host with `init-host --force` preserves this field.
+Repair malformed host JSON before refreshing it. Adopting an external session binds
+its host requirement without starting an agent. Successful re-adoption of the same binding can tighten that requirement,
+and a later host with the flag off cannot relax it. The registry lock orders
+re-adoption and reservation. Tightening applies to subsequent reservations and
+does not cancel work already reserved. Fresh launches only create sessions
+with the requirement off because required isolation is unavailable. This is separate from the `no-network` profile's host policy.
+
 ## Request syntax
 
 Both forms normalize to the same request:

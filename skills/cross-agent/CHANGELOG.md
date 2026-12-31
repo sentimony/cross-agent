@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.24 - 2026-12-31
+
+1. Report Codex MCP access as unverified and identify Claude Code's flag-based denial.
+2. Refuse launches requiring verified MCP isolation until evidence is available.
+3. Preserve the requirement on host refresh and compatible session re-adoption.
+   Reject duplicate host JSON keys and refuse to refresh a non-regular host file.
+
 ## 0.0.23 - 2026-12-29
 
 1. Enforce read-only launches and named resumes for explicit consultations.

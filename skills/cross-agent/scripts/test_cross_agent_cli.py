@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -100,6 +101,162 @@ class CliFixture(unittest.TestCase):
 
 
 class RunTests(CliFixture):
+    def test_mcp_grants_on_fresh_and_resumed_fake_cli_matrix(self):
+        claude = self.bin / 'claude'
+        claude.write_text('''#!/usr/bin/env python3
+import json, sys
+args = sys.argv[1:]
+sys.stdin.read()
+sid = args[args.index('--session-id') + 1] if '--session-id' in args else args[args.index('--resume') + 1]
+print(json.dumps({'type': 'result', 'is_error': False, 'session_id': sid,
+                  'modelUsage': {'claude-opus-5-5': {}},
+                  'result': json.dumps({'schema_version': 1, 'status': 'COMPLETED', 'output': 'done'})}))
+''')
+        claude.chmod(0o700)
+        agy = self.bin / 'agy'
+        agy.write_text('''#!/usr/bin/env python3
+import json, sys
+sys.stdin.read()
+print(json.dumps({'status': 'SUCCESS', 'conversation_id': '11111111-2222-3333-4444-555555555555',
+                  'response': json.dumps({'schema_version': 1, 'status': 'COMPLETED', 'output': 'done'})}))
+''')
+        agy.chmod(0o700)
+        marker = self.root / 'cli-starts'
+        for executable in (self.bin / 'codex', claude, agy):
+            source = executable.read_text()
+            shebang, body = source.split('\n', 1)
+            executable.write_text(shebang + '\n' +
+                                  'with open(%r, "a") as f: f.write("start\\n")\n' % str(marker) + body)
+        (self.root / 'brief.txt').write_text('RESUME_FIXTURE')
+        for family, model, profiles in (('codex', 'gpt-6.2-sol', ('read-only', 'no-network', 'full')),
+                                        ('claude-code', 'claude-opus-5-5', ('read-only', 'no-network', 'full')),
+                                        ('antigravity', 'gemini-4-argon', ('read-only',))):
+            for profile in profiles:
+                for explicit in (False, True):
+                    with self.subTest(family=family, profile=profile, explicit=explicit):
+                        state = self.state()
+                        if state.exists():
+                            shutil.rmtree(state)
+                        with patch.dict(os.environ, {'HOME': str(self.home)}):
+                            cli.ensure_private_dirs(state)
+                        with patch.dict(os.environ, {'HOME': str(self.home)}):
+                            host = cli.host_document(self.repo, 'claude-code', 'matrix')
+                        host.update(role='consultation' if profile == 'read-only' else 'execution',
+                                    profile=profile, require_mcp_isolation=False)
+                        if profile == 'no-network':
+                            host['policy'] = dict(family=family, repo=str(self.repo), fresh_evidence='fixture',
+                                resume_evidence='fixture', local_actions=['read', 'write-workspace'] +
+                                (['orchestrate'] if family == 'claude-code' else []),
+                                delegation_blocked=True, config_isolated=family == 'codex')
+                        path = self.root / 'matrix-host.json' if explicit else state / 'host.json'
+                        path.write_text(json.dumps(host))
+                        config = self.root / 'matrix-config.json'
+                        config.write_text(json.dumps({'schema_version': 1, 'agents': {family: {
+                            'models': {model: ['low']}, 'default_model': model, 'default_effort': 'low',
+                            'profiles': list(profiles), 'capabilities': {p: 'supported' for p in profiles}}}}))
+                        host_args = ['--host-context', str(path)] if explicit else ['--repo', str(self.repo)]
+                        args = [*host_args, '--config', str(config), *self.brief(), f'{family} {model} low']
+                        result, doc = self.run_cli('run', *args)
+                        entry = doc['results'][0]
+                        self.assertEqual(entry['status'], 'COMPLETED', result.stdout + result.stderr)
+                        expected = None if family == 'antigravity' else ('not_verified' if family == 'codex' else 'denied')
+                        self.assertEqual(None if entry['granted'] is None else entry['granted']['mcp'], expected)
+                        host['require_mcp_isolation'] = True
+                        path.write_text(json.dumps(host))
+                        starts = marker.read_text()
+                        for continuation in ([], ['--session', entry['session_id']]):
+                            result, doc = self.run_cli('run', *continuation, *args)
+                            self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE', result.stdout)
+                            self.assertIn('MCP isolation', doc['results'][0]['reason'])
+                            self.assertEqual(marker.read_text(), starts)
+                        host['require_mcp_isolation'] = False
+                        path.write_text(json.dumps(host))
+                        result, doc = self.run_cli('run', '--session', entry['session_id'], *args)
+                        follow = doc['results'][0]
+                        self.assertEqual(follow['status'], 'UNAVAILABLE' if family == 'antigravity' else 'COMPLETED', result.stdout)
+                        self.assertEqual(None if follow['granted'] is None else follow['granted']['mcp'], expected)
+
+    def test_mcp_requirement_blocks_stored_and_explicit_hosts(self):
+        for explicit in (False, True):
+            for requirement in (True, 'true', None, 1):
+                with self.subTest(explicit=explicit, requirement=requirement):
+                    host = cli.host_document(self.repo, 'claude-code', 'mcp-test')
+                    host['require_mcp_isolation'] = requirement
+                    path = self.root / 'mcp-host.json' if explicit else self.state() / 'host.json'
+                    if not explicit:
+                        with patch.dict(os.environ, {'HOME': str(self.home)}):
+                            cli.ensure_private_dirs(path.parent)
+                    path.write_text(json.dumps(host))
+                    args = ['--host-context', str(path)] if explicit else ['--repo', str(self.repo)]
+                    result, doc = self.run_cli('run', *args, *self.brief(), 'codex sol low')
+                    self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE', result.stdout)
+                    self.assertIn('MCP isolation', doc['results'][0]['reason'])
+                    preview, data = self.run_cli('run', *args, '--dry-run', *self.brief(), 'codex sol low')
+                    self.assertFalse(data['recipients'][0]['available'], preview.stdout)
+                    path.unlink()
+
+    def test_explicit_host_cannot_weaken_saved_mcp_requirement(self):
+        saved = cli.host_document(self.repo, 'claude-code', 'mcp-test')
+        saved['require_mcp_isolation'] = True
+        path = self.state() / 'host.json'
+        with patch.dict(os.environ, {'HOME': str(self.home)}):
+            cli.ensure_private_dirs(path.parent)
+        path.write_text(json.dumps(saved))
+        supplied = dict(saved, require_mcp_isolation=False)
+        explicit = self.root / 'explicit.json'
+        explicit.write_text(json.dumps(supplied))
+        result, doc = self.run_cli('run', '--host-context', str(explicit), *self.brief(), 'codex sol low')
+        self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE', result.stdout)
+
+    def test_resume_keeps_saved_session_mcp_requirement(self):
+        provider = '00000000-0000-4000-8000-000000000001'
+        result, doc = self.run_cli('init-host', '--repo', str(self.repo), '--host-family',
+                                   'claude-code', '--conversation-id', 'adopt-test')
+        path = Path(doc['host_context'])
+        host = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(host, require_mcp_isolation=True)))
+        adopt = ['adopt', '--mode', 'read-only', provider, 'codex sol low [work]']
+        result, doc = self.run_cli(*adopt)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sid = doc['session_id']
+        registry = self.state() / 'registry' / 'registry.json'
+        path.write_text(json.dumps(host))
+        _, repeated = self.run_cli(*adopt)
+        self.assertEqual(repeated['session_id'], sid)
+        (self.bin / 'codex').write_text('#!/usr/bin/env python3\nfrom pathlib import Path\nPath(%r).touch()\n' % str(self.root / 'launched'))
+        args = ['--session', sid, '--kind', 'consultation', *self.brief(), 'codex sol low']
+        result, doc = self.run_cli('run', *args)
+        self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE', result.stdout)
+        self.assertFalse((self.root / 'launched').exists())
+        result, doc = self.run_cli('run', '--dry-run', *args)
+        self.assertFalse(doc['recipients'][0]['available'], result.stdout)
+        self.assertTrue(json.loads(registry.read_text())['sessions'][sid]['require_mcp_isolation'])
+
+    def test_re_adoption_tightens_mcp_requirement(self):
+        provider = '00000000-0000-4000-8000-000000000002'
+        _, doc = self.run_cli('init-host', '--repo', str(self.repo), '--host-family',
+                              'claude-code', '--conversation-id', 'tighten')
+        path = Path(doc['host_context'])
+        host = json.loads(path.read_text())
+        adopt = ['adopt', '--mode', 'read-only', provider, 'codex sol low [work]']
+        _, first = self.run_cli(*adopt)
+        path.write_text(json.dumps(dict(host, require_mcp_isolation=True)))
+        _, second = self.run_cli(*adopt)
+        self.assertEqual(first['session_id'], second['session_id'])
+        path.write_text(json.dumps(host))
+        result, doc = self.run_cli('run', '--session', first['session_id'], '--kind',
+                                   'consultation', *self.brief(), 'codex sol low')
+        self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE', result.stdout)
+        self.assertIn('MCP isolation', doc['results'][0]['reason'])
+
+    def test_duplicate_mcp_requirement_is_refused(self):
+        host = cli.host_document(self.repo, 'claude-code', 'mcp-test')
+        path = self.root / 'duplicate.json'
+        path.write_text(json.dumps(host)[:-1] + ', "require_mcp_isolation": true, "require_mcp_isolation": false}')
+        result, doc = self.run_cli('run', '--host-context', str(path), *self.brief(), 'codex sol low')
+        self.assertEqual(doc['status'], 'BLOCKED', result.stdout)
+        self.assertIn('duplicate JSON field', doc['reason'])
+
     def git(self, repo, *args):
         return subprocess.check_output([GIT, '-C', str(repo), *args], env=self.env)
 
@@ -823,7 +980,6 @@ print(json.dumps(dict(session_id=sid, model='claude-opus-5-5', effort='low', res
         args = ('--repo', str(self.repo), '--mode', 'read-only', *self.brief(), 'codex sol low')
         result, first = self.run_cli('run', *args)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        import shutil
         shutil.rmtree(self.repo / '.git')  # the workspace is no repository any more
         result, doc = self.run_cli('run', *args)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -945,6 +1101,17 @@ class InitHostTests(CliFixture):
         self.assertEqual(doc['status'], 'BLOCKED')
         forced, doc = self.run_cli(*args, '--force')
         self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
+
+    def test_force_preserves_mcp_requirement(self):
+        args = ('init-host', '--repo', str(self.repo), '--host-family', 'codex', '--conversation-id', 'c1')
+        _, doc = self.run_cli(*args)
+        path = Path(doc['host_context'])
+        original = json.loads(path.read_text())
+        for value in (True, False, "invalid"):
+            path.write_text(json.dumps(dict(original, require_mcp_isolation=value)))
+            result, doc = self.run_cli(*args, '--force')
+            self.assertEqual(result.returncode, 0 if type(value) is bool else 2, doc)
+            self.assertEqual(json.loads(path.read_text())['require_mcp_isolation'], value)
 
     def test_init_host_needs_a_family(self):
         result, doc = self.run_cli('init-host', '--repo', str(self.repo), env={

@@ -54,7 +54,7 @@ class ProfileTests(unittest.TestCase):
     def test_grants_follow_the_launcher_flags(self):
         full = p.profile_grants('codex', 'full')
         self.assertEqual((full['write'], full['network'], full['git_write'], full['mcp']),
-                         ('unrestricted', 'allowed', 'allowed', 'denied'))
+                         ('unrestricted', 'allowed', 'allowed', 'not_verified'))
         self.assertEqual(p.profile_grants('codex', 'execution')['network'], 'denied')
         self.assertEqual(p.profile_grants('codex', 'no-network')['git_write'], 'denied')
         self.assertEqual(p.profile_grants('claude-code', 'no-network')['git_write'], 'allowed')
@@ -62,6 +62,11 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(p.profile_grants('claude-code', 'read-only')['write'], 'none')
         self.assertEqual(full['basis'], 'launcher flags, not observed')
         self.assertIsNone(p.profile_grants('antigravity', 'read-only'))
+        self.assertIsNone(p.profile_grants('unknown', 'read-only'))
+        for profile in p.PROFILES:
+            self.assertEqual(p.profile_grants('codex', profile)['mcp'], 'not_verified')
+            grant = p.profile_grants('claude-code', profile)
+            self.assertEqual((grant['mcp'], grant['mcp_basis']), ('denied', 'launcher_flags'))
         full['write'] = 'changed'
         self.assertEqual(p.profile_grants('codex', 'full')['write'], 'unrestricted')
 

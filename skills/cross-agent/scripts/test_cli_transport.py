@@ -221,7 +221,8 @@ print(json.dumps({'type':'result','is_error':False,'session_id':sid,'modelUsage'
         self.assertEqual(entry['profile'], 'no-network')
         self.assertEqual(entry['granted'], {'write': 'workspace', 'network': 'denied',
                                             'git_write': 'allowed', 'mcp': 'denied',
-                                            'basis': 'launcher flags, not observed'})
+                                            'basis': 'launcher flags, not observed',
+                                            'mcp_basis': 'launcher_flags'})
         self.assertIsNone(entry['actions_observed'])
         self.assertEqual(entry['subagents'], {'observed': ['claude-sonnet-5-5'], 'unexpected': []})
 

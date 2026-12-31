@@ -45,6 +45,10 @@ class StateError(ValueError):
     status = 'BLOCKED'
 
 
+class IsolationRequired(StateError):
+    pass
+
+
 class CorruptRegistry(StateError):
     def __init__(self):
         super().__init__('CORRUPT_REGISTRY')
@@ -206,6 +210,7 @@ def _validate(data):
                     or session['status'] not in ('idle', 'running', 'completed', 'failed', 'blocked')
                     or session['cli_session_id'] == ''
                     or type(session.get('explicit_consultation', False)) is not bool
+                    or type(session.get('require_mcp_isolation', False)) is not bool
                     or (session.get('explicit_consultation') and session['profile'] != 'read-only')
                     or type(session.get('adopted', False)) is not bool):
                 raise ValueError()
@@ -455,7 +460,7 @@ def _decide(data, request, ctx, agent, role, profile):
         reason = 'CHANGED_' + '_'.join(changed) if changed else 'NEW_SESSION'
     sid = str(uuid.uuid4())
     sessions[sid] = dict(key, session_id=sid, cli_session_id=None, status='idle', runs=[],
-                         explicit_consultation=request.explicit_consultation)
+                         require_mcp_isolation=False, explicit_consultation=request.explicit_consultation)
     return SessionDecision('READY', reason, task_id, sid, False, None,
                            agent.family, agent.model, agent.effort, role, profile)
 
@@ -554,11 +559,13 @@ def changed_review_target(request, task_context, agent, target_identity, preview
             'previous_target_identity': previous}
 
 
-def adopt_session(context, agent, cli_session_id):
+def adopt_session(context, agent, cli_session_id, *, require_mcp_isolation=False):
     """Bind an existing provider session, started outside the launcher, to a new registry
     session so later runs resume it. The trusted host supplies the ID; repeating the
     call with the same agent and task returns the same session, any other owner,
     including the same agent under another canonical issue, is refused."""
+    if type(require_mcp_isolation) is not bool:
+        raise StateError('INVALID_MCP_REQUIREMENT')
     try:
         provider = str(uuid.UUID(cli_session_id))
     except (TypeError, ValueError, AttributeError):
@@ -573,6 +580,8 @@ def adopt_session(context, agent, cli_session_id):
             if session['family'] == agent.family and provider in _provider_bindings(session):
                 issue = data['tasks'][session['task_id']]['canonical_issue']
                 if all(_field(session, k) == v for k, v in key.items()) and issue == ctx.canonical_issue:
+                    if require_mcp_isolation:
+                        session['require_mcp_isolation'] = True
                     return session['session_id']
                 raise StateError('PROVIDER_SESSION_OWNED: registry session_id %s owns this provider '
                                  'session; continue it with run --session %s using the agent, model, effort, '
@@ -585,7 +594,8 @@ def adopt_session(context, agent, cli_session_id):
         sid = str(uuid.uuid4())
         data['sessions'][sid] = dict(key, task_id=task_id, session_id=sid,
                                      cli_session_id=provider, observed_cli_session_id=provider,
-                                     adopted=True, explicit_consultation=False, status='idle', runs=[])
+                                     adopted=True, require_mcp_isolation=require_mcp_isolation,
+                                     explicit_consultation=False, status='idle', runs=[])
         return sid
 
 
@@ -655,6 +665,8 @@ def reserve_session(context, decision, artifact_path, launch_cli_session_id=None
         session = _session(data, context, decision.session_id)
         if session.get('provider_conflicts'):
             raise StateError('PROVIDER_SESSION_QUARANTINED')
+        if session.get('require_mcp_isolation'):
+            raise IsolationRequired('required MCP isolation cannot be verified')
         if (session['task_id'] != decision.task_id
                 or any(_field(decision, key) != _field(session, key)
                        for key in ('family', 'model', 'effort', 'role', 'profile'))

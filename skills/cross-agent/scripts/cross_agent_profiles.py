@@ -62,5 +62,9 @@ def profile_grants(family: str, profile: str) -> Optional[dict]:
     row = _GRANTS.get((family, canonical_profile(profile)))
     if row is None:
         return None
-    return {'write': row[0], 'network': row[1], 'git_write': row[2], 'mcp': 'denied',
-            'basis': 'launcher flags, not observed'}
+    result = {'write': row[0], 'network': row[1], 'git_write': row[2],
+              'mcp': 'denied' if family == 'claude-code' else 'not_verified',
+              'basis': 'launcher flags, not observed'}
+    if family == 'claude-code':
+        result['mcp_basis'] = 'launcher_flags'
+    return result

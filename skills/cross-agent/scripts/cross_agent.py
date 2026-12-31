@@ -57,6 +57,7 @@ class HostContext:
     required_roots: tuple = ()
     label: object = None
     patch_base: object = None
+    require_mcp_isolation: bool = False
 
 
 @dataclass
@@ -163,6 +164,8 @@ def preflight_profile(agent, host):
     """Refuse a recipient whose profile cannot run here, before any session exists: the profile
     policy (git work tree, host policy) and, for a Claude Code read-only run, declared roots
     outside the workspace. Raises CrossReviewError or UnavailableError."""
+    if type(host.require_mcp_isolation) is not bool or host.require_mcp_isolation:
+        raise UnavailableError('required MCP isolation cannot be verified')
     transport._profile_policy(agent.family, host.workspace, agent.profile,
                               transport.ProfileContext('preflight', 'preflight', agent.role,
                                                        agent.profile, host.policy))
@@ -724,6 +727,10 @@ def dispatch(request, host_context):
                          role=decision.role, profile=decision.profile, selection_reason=decision.reason)
             if decision.status != 'READY':
                 raise StateError(decision.reason + (': ' + decision.detail if decision.detail else ''))
+            if decision.resume:
+                saved = state_store.read_registry(host.task_context)['sessions'][decision.session_id]
+                if saved.get('require_mcp_isolation', False):
+                    raise UnavailableError('required MCP isolation cannot be verified')
             result.task_id = decision.task_id
             if decision.resume and not decision.cli_session_id:
                 raise UnavailableError('resume identity unavailable; use --new for a fresh session')
@@ -894,7 +901,7 @@ def dispatch(request, host_context):
             # SIGTERM or Ctrl-C before the child exists (after the run was reserved).
             entry.update(status='CANCELLED', reason='SIGNAL')
             cancelled = True
-        except UnavailableError as exc:
+        except (UnavailableError, state_store.IsolationRequired) as exc:
             entry.update(status='UNAVAILABLE', reason=str(exc))
         except StateError as exc:
             entry.update(status='BLOCKED', reason=str(exc))
@@ -961,7 +968,8 @@ def adopt(host, request, cli_session_id, config_dir=None):
         if not transcript.is_file():
             raise ValueError('ADOPT_TRANSCRIPT_MISSING: no session %s in the workspace project %s'
                              % (cli_session_id, transcript.parent))
-    return state_store.adopt_session(host.task_context, agent, cli_session_id)
+    return state_store.adopt_session(host.task_context, agent, cli_session_id,
+                                     require_mcp_isolation=host.require_mcp_isolation)
 
 
 def _transcript_tail(path, limit=262144):
