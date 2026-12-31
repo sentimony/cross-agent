@@ -565,7 +565,8 @@ def _brief(request, host, role, family, profile=None):
                      'blocker no answer can lift; start its output with "Blocker: <one line>".')
     lines += [
              'Your entire answer consists of one raw JSON object with schema_version=1, status, '
-             'and output (text). A hook-requested voice summary may follow the object.',
+             'and output (text). Begin with its opening brace and end the report with its closing '
+             'brace. A hook-requested voice summary may follow the object.',
              'Statuses: ' + ', '.join(sorted(STATUSES)) + '.',
              'For consultation/user input include handoff with all four fields, for example: '
              + json.dumps({'handoff': {'question': 'Which option?', 'options': ['A', 'B'],
