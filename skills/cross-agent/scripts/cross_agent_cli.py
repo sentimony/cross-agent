@@ -682,7 +682,16 @@ def _init_host(args):
     state = state_dir(repo)
     ensure_private_dirs(state)
     path = state / 'host.json'
-    body = json.dumps(host_document(repo, family, conversation, args.role), indent=1) + '\n'
+    document = host_document(repo, family, conversation, args.role)
+    if args.force and os.path.lexists(path):
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise Blocked('refusing to replace non-regular host.json')
+        previous = _object(json.loads(path.read_text('utf-8'), object_pairs_hook=_pairs), path)
+        if 'require_mcp_isolation' in previous:
+            if type(previous['require_mcp_isolation']) is not bool:
+                raise Blocked('invalid require_mcp_isolation in host.json')
+            document['require_mcp_isolation'] = previous['require_mcp_isolation']
+    body = json.dumps(document, indent=1) + '\n'
     if args.force:
         # mkstemp creates a fresh 0600 file exclusively and never follows a planted link.
         fd, staging = tempfile.mkstemp(prefix='.host.json.', dir=str(state))

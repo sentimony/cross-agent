@@ -10,7 +10,11 @@ The trusted host JSON may set boolean `require_mcp_isolation`, default `false`.
 `true` returns `UNAVAILABLE` before starting any agent CLI: no adapter has verified MCP
 isolation. A malformed value also refuses launch. A stored host's requirement remains in
 force when an explicit host JSON is supplied for the same workspace. Assignment text cannot
-change this policy. This is separate from the `no-network` profile's host policy.
+change this policy. Refreshing the host with `init-host --force` preserves this field.
+Repair malformed host JSON before refreshing it. Adopting an external session binds
+its host requirement without starting an agent. Re-adoption can tighten that requirement,
+and a later host with the flag off cannot relax it. Fresh launches only create sessions
+with the requirement off because required isolation is unavailable. This is separate from the `no-network` profile's host policy.
 
 Both forms normalize to the same request:
 

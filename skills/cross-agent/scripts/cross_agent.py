@@ -968,7 +968,8 @@ def adopt(host, request, cli_session_id, config_dir=None):
         if not transcript.is_file():
             raise ValueError('ADOPT_TRANSCRIPT_MISSING: no session %s in the workspace project %s'
                              % (cli_session_id, transcript.parent))
-    return state_store.adopt_session(host.task_context, agent, cli_session_id)
+    return state_store.adopt_session(host.task_context, agent, cli_session_id,
+                                     require_mcp_isolation=host.require_mcp_isolation)
 
 
 def _transcript_tail(path, limit=262144):

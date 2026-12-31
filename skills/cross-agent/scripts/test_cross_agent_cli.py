@@ -209,13 +209,20 @@ print(json.dumps({'status': 'SUCCESS', 'conversation_id': '11111111-2222-3333-44
         self.assertEqual(doc['results'][0]['status'], 'UNAVAILABLE', result.stdout)
 
     def test_resume_keeps_saved_session_mcp_requirement(self):
-        result, doc = self.run_cli('run', '--kind', 'consultation', *self.brief(), 'codex sol low')
-        self.assertEqual(result.returncode, 0, result.stdout)
-        sid = doc['results'][0]['session_id']
+        provider = '00000000-0000-4000-8000-000000000001'
+        result, doc = self.run_cli('init-host', '--repo', str(self.repo), '--host-family',
+                                   'claude-code', '--conversation-id', 'adopt-test')
+        path = Path(doc['host_context'])
+        host = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(host, require_mcp_isolation=True)))
+        adopt = ['adopt', '--mode', 'read-only', provider, 'codex sol low [work]']
+        result, doc = self.run_cli(*adopt)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sid = doc['session_id']
         registry = self.state() / 'registry' / 'registry.json'
-        data = json.loads(registry.read_text())
-        data['sessions'][sid]['require_mcp_isolation'] = True
-        registry.write_text(json.dumps(data))
+        path.write_text(json.dumps(host))
+        _, repeated = self.run_cli(*adopt)
+        self.assertEqual(repeated['session_id'], sid)
         (self.bin / 'codex').write_text('#!/usr/bin/env python3\nfrom pathlib import Path\nPath(%r).touch()\n' % str(self.root / 'launched'))
         args = ['--session', sid, '--kind', 'consultation', *self.brief(), 'codex sol low']
         result, doc = self.run_cli('run', *args)
@@ -1078,6 +1085,17 @@ class InitHostTests(CliFixture):
         self.assertEqual(doc['status'], 'BLOCKED')
         forced, doc = self.run_cli(*args, '--force')
         self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
+
+    def test_force_preserves_mcp_requirement(self):
+        args = ('init-host', '--repo', str(self.repo), '--host-family', 'codex', '--conversation-id', 'c1')
+        _, doc = self.run_cli(*args)
+        path = Path(doc['host_context'])
+        original = json.loads(path.read_text())
+        for value in (True, False, "invalid"):
+            path.write_text(json.dumps(dict(original, require_mcp_isolation=value)))
+            result, doc = self.run_cli(*args, '--force')
+            self.assertEqual(result.returncode, 0 if type(value) is bool else 2, doc)
+            self.assertEqual(json.loads(path.read_text())['require_mcp_isolation'], value)
 
     def test_init_host_needs_a_family(self):
         result, doc = self.run_cli('init-host', '--repo', str(self.repo), env={
