@@ -8,8 +8,9 @@
    requires verified MCP isolation. Issue skills-aiassist#535.
 3. `cross-agent` 0.0.25 describes the delegated report by its JSON fields, assignment language
    and calling agent. Issue skills-aiassist#542.
-4. The three platform manifests carry `0.0.25`. The plugin versions 0.0.22 to 0.0.24 have no tag
-   of their own; this release includes their changes.
+4. The three platform manifests carry `0.0.25`. The last tag is `v0.0.21`: the plugin 0.0.22
+   below was merged without a tag, and the plugin skipped 0.0.23 and 0.0.24, so this release
+   delivers the changes of all four skill versions.
 
 ## 0.0.22 - 2026-12-28
 
