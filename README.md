@@ -3,7 +3,7 @@
 Experimental standalone agent delegation plugin and skill for Claude Code, Codex, and
 other AI coding agents.
 
-Version: `v0.0.22`
+Version: `v0.0.25`
 
 The plugin version tracks the last release. The skill table lists the source
 version for the next release.
@@ -12,7 +12,7 @@ version for the next release.
 
 | Plugin | Version | Skills |
 | --- | --- | --- |
-| [cross-agent](.) | 0.0.22 | cross-agent |
+| [cross-agent](.) | 0.0.25 | cross-agent |
 
 ## Skills
 
