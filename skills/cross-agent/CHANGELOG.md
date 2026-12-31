@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.23 - 2026-12-29
+
+1. Enforce read-only launches and named resumes for explicit consultations.
+2. Preserve writer permissions for execution hosts using free-text assignments.
+3. Parse run selectors before resolving host permissions. Named resumes report
+   corrupt registry data as a top-level `BLOCKED` with exit code 2 and reason
+   `INCOMPATIBLE_SESSION: CORRUPT_REGISTRY` before recipient dispatch.
+
 ## 0.0.22 - 2026-12-28
 
 1. A `read-only` Codex child runs without the `UserPromptSubmit` hook of Chytanka, so its spoken

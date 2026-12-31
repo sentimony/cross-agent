@@ -44,6 +44,9 @@ if 'CREATE_EMBEDDED_REPO' in brief:
 if 'DIRTY_SUBMODULE' in brief:
     Path('submodule/new.txt').write_text('not part of the outer patch')
 sid = str(uuid.uuid4())
+if 'resume' in args and 'RESUME_FIXTURE' in brief:
+    sid = next(arg for arg in args if len(arg) == 36 and arg.count('-') == 4)
+    assert str(uuid.UUID(sid)) == sid
 print(json.dumps({'type': 'thread.started', 'thread_id': sid}), flush=True)
 print(json.dumps({'type': 'session_meta', 'payload': {'model': 'gpt-6.2-sol', 'reasoning_effort': 'low'}}), flush=True)
 answer = {'schema_version': 1, 'status': 'COMPLETED', 'output': ' '.join(args)}
@@ -268,6 +271,322 @@ class RunTests(CliFixture):
         self.assertEqual(entry['granted']['network'], 'allowed')
         self.assertEqual(oct(self.state().stat().st_mode & 0o777), '0o700')
         self.assertEqual(oct((self.state() / 'registry').stat().st_mode & 0o777), '0o700')
+
+    def test_explicit_consultation_caps_saved_and_supplied_hosts(self):
+        self.run_cli('init-host', '--repo', str(self.repo), '--host-family', 'claude-code',
+                     '--conversation-id', 'conv-1')
+        host = self.state() / 'host.json'
+        raw = json.loads(host.read_text())
+        raw.update(assignment_kind='consultation', profile='full')
+        host.write_text(json.dumps(raw))
+        for source in ([], ['--host-context', str(host)]):
+            for flags, expected in (([], 'danger-full-access'),
+                                    (['--kind', 'consultation'], '-s read-only'),
+                                    (['--kind', 'consultation', '--mode', 'read-only'], '-s read-only')):
+                result, doc = self.run_cli('run', *source, *flags, '--task', 'new',
+                                           *self.brief(), 'codex sol low')
+                self.assertEqual(result.returncode, 0, doc)
+                self.assertIn(expected, doc['results'][0]['output'])
+        raw.update(profile='no-network')
+        host.write_text(json.dumps(raw))
+        _, run = self.run_cli('run', '--kind', 'consultation', '--task', 'new',
+                              *self.brief(), 'codex sol low')
+        reader = run['results'][0]
+        self.assertEqual(reader['role'], 'consultation')
+        self.assertIn('-s read-only', reader['output'])
+        raw.update(role='review', profile='read-only', assignment_kind='skill')
+        host.write_text(json.dumps(raw))
+        _, doc = self.run_cli('run', '--kind', 'consultation', '--task', 'new',
+                              *self.brief(), 'codex sol low')
+        self.assertEqual(doc['results'][0]['role'], 'review')
+        self.assertIn('-s read-only', doc['results'][0]['output'])
+        sid = doc['results'][0]['session_id']
+        raw.update(role='execution', profile='full', assignment_kind='consultation')
+        host.write_text(json.dumps(raw))
+        result, doc = self.run_cli('run', '--session', sid, *self.brief(), 'codex sol low')
+        self.assertIn('INCOMPATIBLE_SESSION', result.stdout)
+        raw['task_context']['preserve_review_role'] = True
+        host.write_text(json.dumps(raw))
+        (self.root / 'brief.txt').write_text('RESUME_FIXTURE')
+        result, doc = self.run_cli('run', '--session', sid, '--kind', 'consultation',
+                                   *self.brief(), 'codex sol low')
+        self.assertEqual(result.returncode, 0, doc)
+        self.assertEqual(doc['results'][0]['role'], 'review')
+        self.assertIn('sandbox_mode="read-only"', doc['results'][0]['output'])
+
+    def test_explicit_consultation_distinguishes_host_and_adapter_denials(self):
+        config = self.root / 'config.json'
+        args = ['--kind', 'consultation', '--config', str(config), *self.brief(), 'codex sol low']
+        _, first = self.run_cli('run', '--kind', 'consultation', *self.brief(), 'codex sol low')
+        sid = first['results'][0]['session_id']
+        policy = dict(models={'gpt-6.2-sol': ['low']}, default_model='gpt-6.2-sol', default_effort='low')
+        for profile, status, expected in (('full', 'supported', 'BLOCKED'),
+                                          ('read-only', 'unavailable', 'UNAVAILABLE')):
+            policy.update(profiles=[profile], capabilities={profile: status})
+            config.write_text(json.dumps(dict(schema_version=1, agents={'codex': policy})))
+            for selection in (args, args[:-1], ['--session', sid, *args[2:]]):
+                result, doc = self.run_cli('run', *selection)
+                self.assertEqual(result.returncode, 2 if expected == 'BLOCKED' else 1, doc)
+                self.assertEqual(doc.get('results', [doc])[0]['status'], expected, doc)
+
+    def test_explicit_consultation_refuses_writers_and_patch(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        args = ['--kind', 'consultation', *self.brief(), 'codex sol low']
+        for preview in ([], ['--dry-run']):
+            for flags in (['--mode', 'full'], ['--mode', 'no-network'], ['--patch-base', base]):
+                result, doc = self.run_cli('run', *preview, *flags, *args)
+                self.assertEqual(result.returncode, 2, doc)
+                self.assertEqual(doc['status'], 'BLOCKED')
+                self.assertIn('consultation', doc['reason'])
+        with patch.dict(os.environ, {'HOME': str(self.home)}):
+            raw = cli.host_document(self.repo, 'claude-code', 'conv-1')
+        raw['patch_base'] = base
+        host = self.root / 'host.json'
+        host.write_text(json.dumps(raw))
+        _, doc = self.run_cli('run', '--host-context', str(host), *args)
+        self.assertEqual(doc['status'], 'BLOCKED')
+        self.assertIn('consultation', doc['reason'])
+        self.assertFalse((self.state() / 'registry' / 'registry.json').exists())
+
+    def test_corrupt_registry_blocks_named_resume_before_dispatch(self):
+        args = [*self.brief(), 'codex sol low']
+        _, run = self.run_cli('run', *args)
+        sid = run['results'][0]['session_id']
+        registry = self.state() / 'registry' / 'registry.json'
+        registry.write_text('{')
+        marker = self.root / 'dispatched'
+        (self.bin / 'codex').write_text(
+            '#!/usr/bin/env python3\nfrom pathlib import Path\nPath(__file__).resolve().parents[1].joinpath("dispatched").touch()\n')
+        for flags in ([], ['--kind', 'consultation']):
+            with self.subTest(flags=flags):
+                result, doc = self.run_cli('run', '--session', sid, *flags, *args)
+                self.assertEqual(result.returncode, 2, doc)
+                self.assertEqual(doc['status'], 'BLOCKED')
+                self.assertEqual(doc['reason'], 'INCOMPATIBLE_SESSION: CORRUPT_REGISTRY')
+                self.assertNotIn('results', doc)
+                self.assertFalse(marker.exists())
+                self.assertEqual(registry.read_text(), '{')
+
+    def test_explicit_consultation_resume_and_legacy_registry(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        (self.root / 'brief.txt').write_text('RESUME_FIXTURE')
+        args = [*self.brief(), 'codex sol low']
+        _, preview = self.run_cli('run', '--dry-run', '--kind', 'consultation', *args)
+        self.assertEqual(preview['recipients'][0]['profile'], 'read-only')
+        _, run = self.run_cli('run', '--kind', 'consultation', *args)
+        sid = run['results'][0]['session_id']
+        registry = self.state() / 'registry' / 'registry.json'
+        def stored():
+            return json.loads(registry.read_text())['sessions'][sid]
+        self.assertIs(stored()['explicit_consultation'], True)
+        original = registry.read_bytes()
+        for flags in (['--mode', 'full'], ['--mode', 'no-network'], ['--patch-base', base],
+                      ['--new']):
+            _, doc = self.run_cli('run', '--session', sid, *flags, *args)
+            self.assertEqual(doc['status'], 'BLOCKED')
+            reason = 'session conflicts' if flags == ['--new'] else 'consultation'
+            self.assertIn(reason, doc['reason'])
+        _, doc = self.run_cli('run', '--dry-run', *self.brief(), 'codex sol low --session ' + sid)
+        self.assertEqual(doc['recipients'][0]['session']['action'], 'resume')
+        self.assertEqual(doc['recipients'][0]['profile'], 'read-only')
+        with patch.dict(os.environ, {'HOME': str(self.home)}):
+            raw = cli.host_document(self.repo, 'claude-code', 'conv-1')
+        context = self.root / 'host.json'
+        for conflict in (dict(patch_base=base), dict(patch_base=base, assignment_kind='skill')):
+            context.write_text(json.dumps(dict(raw, **conflict)))
+            result, doc = self.run_cli('run', '--session', sid, '--host-context', str(context), *args)
+            self.assertEqual(result.returncode, 2, doc)
+            self.assertEqual(doc['status'], 'BLOCKED')
+            self.assertIn('consultation', doc['reason'])
+        self.assertEqual(registry.read_bytes(), original)
+        for flags in ([], ['--kind', 'consultation']):
+            result, doc = self.run_cli('run', '--session', sid, *flags, *args)
+            self.assertEqual(result.returncode, 0, doc)
+            self.assertIn('sandbox_mode="read-only"', doc['results'][0]['output'])
+        for role, profile, preserve, allowed in (
+                ('execution', 'no-network', False, True),
+                ('review', 'read-only', False, False),
+                ('execution', 'full', True, False)):
+            raw['task_context']['preserve_review_role'] = preserve
+            context.write_text(json.dumps(dict(raw, role=role, profile=profile)))
+            result, doc = self.run_cli('run', '--session', sid, '--host-context', str(context),
+                                       '--kind', 'consultation', *args)
+            if allowed:
+                self.assertEqual(result.returncode, 0, doc)
+                self.assertIn('sandbox_mode="read-only"', doc['results'][0]['output'])
+            else:
+                self.assertIn('INCOMPATIBLE_SESSION', result.stdout)
+        data = json.loads(registry.read_text())
+        row = data['sessions'][sid]
+        del row['explicit_consultation']
+        registry.write_text(json.dumps(data))
+        _, doc = self.run_cli('run', '--session', sid, '--kind', 'consultation', *args)
+        self.assertEqual(doc['results'][0]['status'], 'COMPLETED')
+        self.assertIs(stored()['explicit_consultation'], True)
+
+    def test_explicit_consultation_preserves_host_callers_and_legacy_resume(self):
+        (self.root / 'brief.txt').write_text('RESUME_FIXTURE')
+        self.run_cli('init-host', '--repo', str(self.repo), '--host-family', 'claude-code',
+                     '--conversation-id', 'conv-1')
+        host = self.state() / 'host.json'
+        raw = json.loads(host.read_text())
+        raw.update(assignment_kind='consultation', policy=dict(
+            family='codex', repo=str(self.repo), fresh_evidence='fixture', resume_evidence='fixture',
+            local_actions=['read', 'write-workspace'], delegation_blocked=True, config_isolated=True))
+        registry = self.state() / 'registry' / 'registry.json'
+        args = [*self.brief(), 'codex sol low']
+        for caller, role, profile, sandbox in (
+                ('reverse-cross-review author', 'execution', 'full', 'danger-full-access'),
+                ('reverse-cross-cr author', 'execution', 'full', 'danger-full-access'),
+                ('limited author', 'execution', 'no-network', 'workspace-write'),
+                ('legacy author', 'execution', 'execution', 'workspace-write'),
+                ('cross-cr reviewer', 'review', 'read-only', 'read-only'),
+                ('reverse-cross-review reviewer', 'review', 'read-only', 'read-only'),
+                ('restricted host', 'consultation', 'read-only', 'read-only')):
+            with self.subTest(caller=caller):
+                raw.update(role=role, profile='no-network' if profile == 'execution' else profile)
+                host.write_text(json.dumps(raw))
+                flags = ['--mode', 'read-only'] if caller == 'cross-cr reviewer' else []
+                result, doc = self.run_cli('run', '--task', 'new', *flags, *args)
+                self.assertEqual(result.returncode, 0, doc)
+                self.assertIn(sandbox, doc['results'][0]['output'])
+                sid = doc['results'][0]['session_id']
+                data = json.loads(registry.read_text())
+                row = data['sessions'][sid]
+                self.assertIs(row.pop('explicit_consultation'), False)
+                row['profile'] = profile
+                registry.write_text(json.dumps(data))
+                result, doc = self.run_cli('run', '--session', sid, *flags, *args)
+                self.assertEqual(result.returncode, 0, doc)
+                self.assertIn(sandbox, doc['results'][0]['output'])
+                result, doc = self.run_cli('run', '--session', sid, '--kind', 'consultation', *args)
+                if profile == 'read-only':
+                    self.assertEqual(result.returncode, 0, doc)
+                    self.assertIn('sandbox_mode="read-only"', doc['results'][0]['output'])
+                    self.assertIs(json.loads(registry.read_text())['sessions'][sid]['explicit_consultation'], True)
+                    result, doc = self.run_cli('run', '--session', sid, *args)
+                    self.assertEqual(result.returncode, 0, doc)
+                    self.assertEqual(doc['results'][0]['role'], role)
+                    self.assertIn('sandbox_mode="read-only"', doc['results'][0]['output'])
+                else:
+                    self.assertIn('INCOMPATIBLE_SESSION', result.stdout)
+                    before = registry.read_bytes()
+                    for restricted in ('review', 'consultation'):
+                        host.write_text(json.dumps(dict(raw, role=restricted, profile='read-only')))
+                        for intent in ([], ['--kind', 'consultation']):
+                            result, doc = self.run_cli('run', '--session', sid, *intent, *args)
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertIn('INCOMPATIBLE_SESSION', result.stdout)
+                            self.assertEqual(registry.read_bytes(), before)
+
+    def test_explicit_consultation_preserves_reverse_patch_authors(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        for caller, profile, flags, expected in (
+                ('reverse-cross-review', 'no-network', [], 'workspace-write'),
+                ('reverse-cross-cr', 'full', ['--task', 'new', '--mode', 'full'], 'danger-full-access')):
+            worktree = self.root / caller
+            self.git(self.repo, 'worktree', 'add', '--detach', str(worktree), base)
+            with patch.dict(os.environ, {'HOME': str(self.home)}):
+                cli.ensure_private_dirs(cli.state_dir(worktree))
+                raw = cli.host_document(worktree, 'claude-code', 'conv-1')
+            raw.update(assignment_kind='consultation', profile=profile)
+            if profile == 'no-network':
+                raw['policy'] = dict(family='codex', repo=str(worktree), fresh_evidence='fixture',
+                                     resume_evidence='fixture', local_actions=['read', 'write-workspace'],
+                                     delegation_blocked=True, config_isolated=True)
+            host = self.root / 'host.json'
+            host.write_text(json.dumps(raw))
+            recipient = 'codex sol low' if flags else 'codex sol low --task new'
+            result, doc = self.run_cli('run', '--host-context', str(host), '--patch-base', base,
+                                       '--config', str(cli.core.DEFAULT_CONFIG), *flags, *self.brief(), recipient)
+            self.assertEqual(result.returncode, 0, doc)
+            self.assertIn(expected, doc['results'][0]['output'])
+            self.assertEqual(doc['results'][0]['patch']['base'], base)
+
+    def test_explicit_consultation_does_not_adopt_unknown_permissions(self):
+        provider = '00000000-0000-4000-8000-000000000001'
+        args = [*self.brief(), 'codex sol low']
+        _, doc = self.run_cli('run', '--kind', 'consultation', '--adopt-cli-session', provider, *args)
+        self.assertEqual(doc['status'], 'BLOCKED')
+        _, doc = self.run_cli('adopt', '--mode', 'read-only', provider, *args)
+        registry = self.state() / 'registry' / 'registry.json'
+        (self.root / 'brief.txt').write_text('RESUME_FIXTURE')
+        sid = doc['session_id']
+        result, run = self.run_cli('run', '--kind', 'consultation', '--session', sid, *args)
+        self.assertEqual(result.returncode, 0, run)
+        self.assertIn('sandbox_mode="read-only"', run['results'][0]['output'])
+        self.assertIs(json.loads(registry.read_text())['sessions'][sid]['explicit_consultation'], True)
+
+    def test_explicit_consultation_auto_selection(self):
+        base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
+        args = [*self.brief(), 'codex sol low']
+        _, writer = self.run_cli('run', *args)
+        _, reader = self.run_cli('run', '--kind', 'consultation', *args)
+        self.assertNotEqual(writer['results'][0]['session_id'], reader['results'][0]['session_id'])
+        self.assertIn('-s read-only', reader['results'][0]['output'])
+        _, doc = self.run_cli('run', '--mode', 'read-only', '--patch-base', base, *args)
+        self.assertEqual(doc['status'], 'BLOCKED')
+        self.assertIn('patch capture requires an execution profile', doc['reason'])
+        with patch.dict(os.environ, {'HOME': str(self.home)}):
+            raw = cli.host_document(self.repo, 'claude-code', 'conv-1')
+        (self.root / 'SKILL.md').write_text('Fixture only')
+        raw['installed_skills'] = {'question': dict(origin='fixture', base=str(self.root))}
+        host = self.root / 'host.json'
+        (self.root / 'brief.txt').write_text('question RESUME_FIXTURE')
+        sid = reader['results'][0]['session_id']
+        for kind, flags in [('skill', []), ('consultation', ['--kind', 'skill'])]:
+            raw['assignment_kind'] = kind
+            host.write_text(json.dumps(raw))
+            for selection in (['--mode', 'read-only'], ['--session', sid]):
+                result, doc = self.run_cli('run', '--host-context', str(host), *selection, *flags, *args)
+                self.assertEqual(result.returncode, 0, doc)
+                self.assertEqual(doc['results'][0]['session_id'], sid)
+                self.assertIn('sandbox_mode="read-only"', doc['results'][0]['output'])
+
+    def test_explicit_consultation_claude_arguments(self):
+        fake = self.bin / 'claude'
+        fake.write_text('''#!/usr/bin/env python3
+import json, sys, uuid
+sys.stdin.read()
+args = sys.argv[1:]
+sid = args[args.index('--resume') + 1] if '--resume' in args else str(uuid.uuid4())
+answer = dict(schema_version=1, status='COMPLETED', output=' '.join(args))
+print(json.dumps(dict(session_id=sid, model='claude-opus-5-5', effort='low', result=json.dumps(answer))))
+''')
+        fake.chmod(0o700)
+        args = ['--host-family', 'codex', '--conversation-id', 'c', *self.brief(), 'claude opus low']
+        result, doc = self.run_cli('run', '--kind', 'consultation', *args)
+        self.assertEqual(result.returncode, 0, doc)
+        entry = doc['results'][0]
+        self.assertIn('--tools Read,Grep,Glob', entry['output'])
+        result, doc = self.run_cli('run', '--session', entry['session_id'], *args)
+        self.assertEqual(result.returncode, 0, doc)
+        self.assertIn('--tools Read,Grep,Glob', doc['results'][0]['output'])
+        self.assertIn('--resume', doc['results'][0]['output'])
+
+    def test_explicit_consultation_cannot_reclassify_legacy_writer(self):
+        args = [*self.brief(), 'codex sol low']
+        _, run = self.run_cli('run', *args)
+        sid = run['results'][0]['session_id']
+        registry = self.state() / 'registry' / 'registry.json'
+        data = json.loads(registry.read_text())
+        row = data['sessions'][sid]
+        row.pop('explicit_consultation', None)
+        for profile in ('full', 'no-network', 'execution', 'unknown', None):
+            if profile:
+                row['profile'] = profile
+            else:
+                del row['profile']
+            registry.write_text(json.dumps(data))
+            before = registry.read_bytes()
+            if profile in (None, 'unknown'):
+                result, doc = self.run_cli('run', '--session', sid, *args)
+                self.assertEqual(result.returncode, 2, doc)
+                self.assertIn('INCOMPATIBLE_SESSION', doc['reason'])
+            result, doc = self.run_cli('run', '--kind', 'consultation', '--session', sid, *args)
+            self.assertEqual(result.returncode, 2, doc)
+            self.assertIn('INCOMPATIBLE_SESSION', result.stdout)
+            self.assertEqual(registry.read_bytes(), before)
 
     def test_mode_read_only_narrows_the_role(self):
         result, doc = self.run_cli('run', '--mode', 'read-only', *self.brief(), 'codex sol low')

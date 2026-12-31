@@ -5,6 +5,9 @@ other AI coding agents.
 
 Version: `v0.0.22`
 
+The plugin version tracks the last release. The skill table lists the source
+version for the next release.
+
 ## Plugins
 
 | Plugin | Version | Skills |
@@ -15,7 +18,7 @@ Version: `v0.0.22`
 
 | Skill | Version | Command | Description |
 | --- | --- | --- | --- |
-| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.22 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
+| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.23 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
 
 ## Overview
 
@@ -45,7 +48,8 @@ Version: `v0.0.22`
    `--mode read-only` narrows it. `run`, `status`, `adopt`, `init-host`, `cancel` and `wait`
    build the host JSON from the repository; `show <file>` prints the answer text of a saved run; Antigravity models stay unavailable until a
    live probe.
-7. An execution run can produce a Git patch from a dedicated linked worktree. Pass its
+7. Pass `--kind consultation` for read-only consultations, including on execution hosts.
+8. An execution run can produce a Git patch from a dedicated linked worktree. Pass its
    starting commit as `--patch-base` and read the [patch capture contract](skills/cross-agent/protocol.md#patch-capture).
 
 ## Install

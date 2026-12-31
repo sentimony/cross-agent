@@ -2,6 +2,17 @@
 
 ## Registry and journal
 
+A named resume (`--session`) inherits a saved `explicit_consultation: true` even
+without the flag. It requires a compatible read-only session. Older entries lack
+the marker and retain their saved profile. Opt in with `--kind consultation` only
+on a compatible read-only entry. Start a new task for a former writer. Automatic
+selection matches role and profile, so omitting the flag on an execution host
+can start a separate writer. Conversely, requesting a consultation alongside a writer
+starts a separate reader. Always repeat the flag for consultations.
+A compatible installed skill can reuse that session only with read-only permissions.
+For external sessions, use the trusted host's adoption flow first. A registered
+read-only profile limits future runs but says nothing about earlier external runs.
+
 1. Keep a stable conversation ID, canonical repository/issue identity, private registry
    and artifact roots (directories created with `mkdir -m 700`, see
    [protocol.md](protocol.md)). `--task new` separates a task; `--new`
@@ -17,7 +28,11 @@
    check and the reservation is refused with `TARGET_CHANGED`: run it again. A run counts when its
    reviewer turn ended: it completed, or it failed or was blocked after the provider session
    answered (a `BLOCKED` answer, an owner adapter refusal, a recorded provider session ID).
-   Incompatible identities block resume. Write each launched run's registry `session_id`
+   Incompatible identities block resume. If the registry is corrupt, any named
+   resume (including an execution run) exits 2 before dispatch. Check the top-level
+   `BLOCKED` status and `INCOMPATIBLE_SESSION: CORRUPT_REGISTRY` reason before
+   looking for per-recipient `results`.
+   Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID, and `--status` lists
    every session of the repository.

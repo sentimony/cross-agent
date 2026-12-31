@@ -45,6 +45,11 @@ class StateError(ValueError):
     status = 'BLOCKED'
 
 
+class CorruptRegistry(StateError):
+    def __init__(self):
+        super().__init__('CORRUPT_REGISTRY')
+
+
 def _field(session, key):
     """Field of a stored session or a decision; a legacy 'execution' profile reads as 'no-network'."""
     value = session[key] if isinstance(session, dict) else getattr(session, key)
@@ -178,7 +183,7 @@ def _validate(data):
     if (not isinstance(data, dict) or set(data) != {'schema_version', 'tasks', 'sessions', 'conversations'}
             or type(data['schema_version']) is not int or data['schema_version'] != 1
             or any(not isinstance(data[key], dict) for key in ('tasks', 'sessions', 'conversations'))):
-        raise StateError('CORRUPT_REGISTRY')
+        raise CorruptRegistry()
     try:
         for task_id, task in data['tasks'].items():
             if (task['task_id'] != task_id or not isinstance(task['repo'], str)
@@ -200,6 +205,8 @@ def _validate(data):
                     or not profile_matches_role(session['role'], session['profile'])
                     or session['status'] not in ('idle', 'running', 'completed', 'failed', 'blocked')
                     or session['cli_session_id'] == ''
+                    or type(session.get('explicit_consultation', False)) is not bool
+                    or (session.get('explicit_consultation') and session['profile'] != 'read-only')
                     or type(session.get('adopted', False)) is not bool):
                 raise ValueError()
             conflicts = session.get('provider_conflicts', [])
@@ -252,7 +259,7 @@ def _validate(data):
             if not isinstance(tasks, list) or any(t not in data['tasks'] for t in tasks):
                 raise ValueError()
     except (KeyError, TypeError, ValueError) as exc:
-        raise StateError('CORRUPT_REGISTRY') from exc
+        raise CorruptRegistry() from exc
 
 
 def _empty():
@@ -305,7 +312,7 @@ def _load(directory, base, snapshot=False):
                 raise StateError('REGISTRY_TOO_LARGE')
             data = json.loads(raw)
     except (ValueError, UnicodeError) as exc:
-        raise StateError('CORRUPT_REGISTRY') from exc
+        raise CorruptRegistry() from exc
     _validate(data)
     return data
 
@@ -381,6 +388,8 @@ def _decide(data, request, ctx, agent, role, profile):
 
     def blocked(reason, task=None, detail=None):
         return SessionDecision('BLOCKED', reason, task, detail=detail)
+    if request.explicit_consultation and profile != 'read-only':
+        return blocked('INCOMPATIBLE_SESSION')
     tasks = data['tasks']
     selector = request.task_selector
     if selector and selector != 'new':
@@ -433,6 +442,8 @@ def _decide(data, request, ctx, agent, role, profile):
         session = compatible[0]
         if session.get('provider_conflicts'):
             return blocked('PROVIDER_SESSION_QUARANTINED', task_id)
+        if request.explicit_consultation:
+            session['explicit_consultation'] = True
         return SessionDecision('READY', 'RESUME', task_id, session['session_id'], True,
                                session.get('cli_session_id'), agent.family, agent.model,
                                agent.effort, role, profile)
@@ -443,7 +454,8 @@ def _decide(data, request, ctx, agent, role, profile):
                    if all(_field(s, k) != key[k] for s in siblings)]
         reason = 'CHANGED_' + '_'.join(changed) if changed else 'NEW_SESSION'
     sid = str(uuid.uuid4())
-    sessions[sid] = dict(key, session_id=sid, cli_session_id=None, status='idle', runs=[])
+    sessions[sid] = dict(key, session_id=sid, cli_session_id=None, status='idle', runs=[],
+                         explicit_consultation=request.explicit_consultation)
     return SessionDecision('READY', reason, task_id, sid, False, None,
                            agent.family, agent.model, agent.effort, role, profile)
 
@@ -573,7 +585,7 @@ def adopt_session(context, agent, cli_session_id):
         sid = str(uuid.uuid4())
         data['sessions'][sid] = dict(key, task_id=task_id, session_id=sid,
                                      cli_session_id=provider, observed_cli_session_id=provider,
-                                     adopted=True, status='idle', runs=[])
+                                     adopted=True, explicit_consultation=False, status='idle', runs=[])
         return sid
 
 
