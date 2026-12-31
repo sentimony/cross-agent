@@ -564,7 +564,8 @@ def _brief(request, host, role, family, profile=None):
                      'empty); put your recommendation first in options. BLOCKED is only for a '
                      'blocker no answer can lift; start its output with "Blocker: <one line>".')
     lines += [
-             'Return a raw JSON object with schema_version=1, status, and output (text).',
+             'Your entire answer consists of one raw JSON object with schema_version=1, status, '
+             'and output (text). A hook-requested voice summary may follow the object.',
              'Statuses: ' + ', '.join(sorted(STATUSES)) + '.',
              'For consultation/user input include handoff with all four fields, for example: '
              + json.dumps({'handoff': {'question': 'Which option?', 'options': ['A', 'B'],

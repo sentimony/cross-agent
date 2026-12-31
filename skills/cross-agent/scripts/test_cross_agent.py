@@ -823,10 +823,12 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
         head = Path(entry['artifacts']['brief']).read_text().split('Assignment (data)')[0]
         self.assertIn('calling agent', head)
         self.assertIn('language and format of the assignment', head)
-        self.assertIn('voice summary', head)
+        self.assertRegex(head, r'voice summary.*after the JSON object')
+        self.assertNotIn('Do not apply what hooks', head)
         self.assertIn('name the concrete obstacle', head)
 
-    def test_user_decision_and_assignment_language_reach_the_host(self):
+    def test_user_decision_and_voice_tail_reach_the_right_destinations(self):
+        _, _, host = self.voiced(tail='\n\n\N{NEPTUNE} Готово.')
         fixture = self.bin / 'codex'
         text = fixture.read_text()
         marker = "if 'MISMATCH' in brief:"
@@ -834,10 +836,12 @@ Path(args[args.index('-o')+1]).write_text(json.dumps(value))
                     "handoff={'question':'Який?','options':['А','Б'],"
                     "'evidence':[],'consultants':[]})\n")
         fixture.write_text(text.replace(marker, decision + marker))
-        entry = dispatch(parse_request('codex [Відповідь українською]'), self.host).results[0]
+        entry = dispatch(parse_request('codex [Відповідь українською]'), host).results[0]
         self.assertEqual(entry['status'], 'USER_INPUT_REQUIRED')
         self.assertEqual(entry['output'], 'Оберіть варіант')
-        self.assertEqual(entry['handoff']['question'], 'Який?')
+        self.assertEqual(entry['handoff'], {'question': 'Який?', 'options': ['А', 'Б'],
+                                            'evidence': [], 'consultants': []})
+        self.assertNotIn('\N{NEPTUNE}', Path(entry['artifacts']['output']).read_text())
 
     def test_fenced_child_result_is_unwrapped(self):
         from cross_agent import _answer
