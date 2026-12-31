@@ -564,8 +564,9 @@ def _brief(request, host, role, family, profile=None):
                      'empty); put your recommendation first in options. BLOCKED is only for a '
                      'blocker no answer can lift; start its output with "Blocker: <one line>".')
     lines += [
-             'Return only raw JSON, no code fence, no text before or after: '
-             'schema_version=1, status, output (text).',
+             'Your entire answer consists of one raw JSON object with schema_version=1, status, '
+             'and output (text). Begin with its opening brace and end the report with its closing '
+             'brace. A hook-requested voice summary may follow the object.',
              'Statuses: ' + ', '.join(sorted(STATUSES)) + '.',
              'For consultation/user input include handoff with all four fields, for example: '
              + json.dumps({'handoff': {'question': 'Which option?', 'options': ['A', 'B'],
@@ -573,9 +574,9 @@ def _brief(request, host, role, family, profile=None):
              'Stop at a required decision. Do not claim completion while work is pending.',
              'Attempt the assignment before giving up on it. When you answer BLOCKED or UNAVAILABLE, '
              'name the concrete obstacle and the command or file access that hit it.',
-             'The calling agent reads your output, not a person: write the output field in the '
-             'language and the format of the assignment. When a hook of this CLI asks for a voice '
-             'summary, put it after the JSON, never inside; the launcher keeps it out of the result.',
+             'The calling agent is the recipient of this report. Write the output field in the '
+             'language and format of the assignment. Place any voice summary requested by a CLI '
+             'hook after the JSON object, so the launcher can separate it from the report.',
              'Host target snapshot:\n' + json.dumps(host.target_identity, sort_keys=True)]
     if host.skill_context is not None:
         lines.append(
