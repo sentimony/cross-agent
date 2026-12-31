@@ -38,6 +38,7 @@ class Request:
     task_selector: Optional[str] = None
     session_selector: Optional[str] = None
     new_session: bool = False
+    explicit_consultation: bool = False
 
 
 @dataclass(frozen=True)

@@ -165,6 +165,11 @@
 
 ## Result JSON
 
+Check for a top-level `status: BLOCKED` and `reason` before reading the results
+array. The CLI exits with code 2 for this refusal, including host policy conflicts.
+After dispatch starts, check each recipient's status and reason in `results`.
+Session selection can block an individual recipient before its process starts.
+
 `run` prints one `DispatchResult`; the answer text of a recipient is `results[i].output`,
 there is no other place for it. One recipient (fields not needed to read the answer are
 omitted):

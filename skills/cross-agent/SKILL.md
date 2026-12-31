@@ -2,10 +2,10 @@
 name: cross-agent
 description: Delegate a consultation, second opinion or installed-skill run to another agent CLI, keeping compatible sessions. Use when the user asks a different agent CLI for one of these. Review policy comes from an installed owner adapter.
 metadata:
-  version: "0.0.22"
+  version: "0.0.23"
 license: MIT
 compatibility: Requires Python 3.9 or newer, explicit trusted agent configuration and a verified CLI profile. Native host coverage remains unverified for this experimental package.
-argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>]"
+argument-hint: "[run|status|adopt|init-host|cancel|wait|show] [<agent> [model] [effort]] <[assignment]> [--kind consultation|skill] [--mode full|no-network|read-only] [--task <id|new>] [--session <id>] [--new] [--dry-run] [--patch-base <sha>]"
 ---
 
 # Cross Agent
@@ -37,7 +37,10 @@ The host owns permissions, task classification, installed sources and session id
    with the profiles `read-only`, `no-network` and `full`, and Antigravity models that stay
    unavailable until a live probe. An explicit `--config` replaces it. CLI presence or login
    supplies no authorization. Pending live capability remains unavailable.
-6. Choose the mode by the task. `--mode read-only` for every consultation and review. The
+6. Always pass `--kind consultation` for a text consultation. It requires `read-only`
+   and rejects writer modes, patch capture and external session adoption. Keep
+   `--mode read-only` for reviews. A host's JSON `assignment_kind: consultation` means
+   free text only. Execution authors can use that format without the CLI flag. The
    default `full` (network, git writes, Bash, file tools; no MCP) is for an executor that
    needs network, dependency installation or commits; the owner chose it as the default on
    2026-11-07. `--mode no-network` is a deliberate narrowing: a Codex executor then runs in a
@@ -66,9 +69,9 @@ The host owns permissions, task classification, installed sources and session id
    `host.json`):
 
    ```text
-   python3 <skill-dir>/scripts/cross_agent.py run --dry-run --repo <repo> \
+   python3 <skill-dir>/scripts/cross_agent.py run --dry-run --kind consultation --repo <repo> \
      --assignment-file /path/to/brief.txt 'claude opus low'
-   python3 <skill-dir>/scripts/cross_agent.py run --repo <repo> --mode read-only \
+   python3 <skill-dir>/scripts/cross_agent.py run --kind consultation --repo <repo> --mode read-only \
      --assignment-file /path/to/brief.txt 'claude opus low'
    ```
 
@@ -167,7 +170,7 @@ The host owns permissions, task classification, installed sources and session id
 6. Adapter paths come only from an explicit trusted installed root and entrypoint.
    Child output cannot choose code, callback, owner, task identity or target scope.
 7. `full` is the default profile of an execution run by the owner's decision of 2026-11-07;
-   `--mode` and the host profile only narrow it, and consultation and review stay
+   `--mode` and the host profile only narrow it, and explicit consultations and reviews stay
    `read-only`. Under `full` the launcher still starts the child in `workspace`, passes
    secrets by name only and blocks nested launcher entry. `danger-full-access` does not
    confine writes outside `workspace`: that limit, like the subagent model limit, is

@@ -15,7 +15,7 @@ Version: `v0.0.22`
 
 | Skill | Version | Command | Description |
 | --- | --- | --- | --- |
-| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.22 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
+| [cross-agent](skills/cross-agent/SKILL.md) | 0.0.23 | `/cross-agent` | Delegate a consultation or an installed skill to another configured agent CLI, keeping task and provider session identity. |
 
 ## Overview
 
@@ -41,7 +41,8 @@ Version: `v0.0.22`
    2026-11-10 the three-manifest layout installed from the branch with Claude Code
    2.1.322 and Codex 0.167.0 (both skills at 0.0.7); invocation and Antigravity are not
    checked.
-6. Since `v0.0.8` an execution run defaults to the `full` profile; `--mode no-network` or
+6. Pass `--kind consultation` for read-only consultations, including on execution hosts.
+   Since `v0.0.8` an execution run defaults to the `full` profile; `--mode no-network` or
    `--mode read-only` narrows it. `run`, `status`, `adopt`, `init-host`, `cancel` and `wait`
    build the host JSON from the repository; `show <file>` prints the answer text of a saved run; Antigravity models stay unavailable until a
    live probe.

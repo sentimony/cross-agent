@@ -2,6 +2,17 @@
 
 ## Registry and journal
 
+A named resume (`--session`) inherits a saved `explicit_consultation: true` even
+without the flag. It requires a compatible read-only session. Older entries lack
+the marker and retain their saved profile. Opt in with `--kind consultation` only
+on a compatible read-only entry. Start a new task for a former writer. Automatic
+selection matches role and profile, so omitting the flag on an execution host
+can start a separate writer. Conversely, requesting a consultation alongside a writer
+starts a separate reader. Always repeat the flag for consultations.
+A compatible installed skill can reuse that session only with read-only permissions.
+For external sessions, use the trusted host's adoption flow first. A registered
+read-only profile limits future runs but says nothing about earlier external runs.
+
 1. Keep a stable conversation ID, canonical repository/issue identity, private registry
    and artifact roots (directories created with `mkdir -m 700`, see
    [protocol.md](protocol.md)). `--task new` separates a task; `--new`

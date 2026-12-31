@@ -493,10 +493,35 @@ def _require_codex_recipients(host, args, error):
             raise error
 
 
-def load_host(args, need_identity=True, create_state=False, outside_git_ok=False):
+def _is_consultation(args, request, task, raw):
+    # Only the CLI flag expresses intent. Hosts also use free text for writers.
+    consultation = request.explicit_consultation
+    if request.session_selector:
+        try:
+            # Atomic snapshot for profile choice. Selection rechecks compatibility under lock.
+            saved = state_store.read_registry(task)['sessions'].get(request.session_selector)
+        except state_store.CorruptRegistry as exc:
+            raise Blocked('INCOMPATIBLE_SESSION: CORRUPT_REGISTRY') from exc
+        if saved:
+            consultation = consultation or saved.get('explicit_consultation', False)
+            if consultation and saved['profile'] != 'read-only':
+                raise Blocked('INCOMPATIBLE_SESSION')
+    if not consultation:
+        return False
+    prefix = 'INCOMPATIBLE_SESSION: ' if request.session_selector else ''
+    if args.mode not in (None, 'read-only'):
+        raise Blocked(prefix + 'consultation requires read-only mode')
+    if args.patch_base is not None or raw.get('patch_base') is not None:
+        raise Blocked(prefix + 'consultation cannot capture an execution patch')
+    return True
+
+
+def load_host(args, need_identity=True, create_state=False, outside_git_ok=False, request=None):
     raw = _load_host_document(args, create_state)
     task = TaskContext(**raw.pop('task_context'))
-    role, profile = effective_role_profile(raw.pop('role'), raw.pop('profile', None), args.mode)
+    consultation = request and _is_consultation(args, request, task, raw)
+    mode = 'read-only' if consultation else args.mode
+    role, profile = effective_role_profile(raw.pop('role'), raw.pop('profile', None), mode)
     if 'policy' in raw:
         policy = raw['policy']
         policy['local_actions'] = tuple(policy['local_actions'])
@@ -528,6 +553,18 @@ def load_host(args, need_identity=True, create_state=False, outside_git_ok=False
     host = core.HostContext(config=load_config(host_config=args.config or str(core.DEFAULT_CONFIG),
                                                role=role, profile=profile),
                             task_context=task, **raw)
+    if consultation:
+        # Default selection already filters out forbidden and unavailable profiles.
+        # Distinguish a host-wide denial from lack of adapter support before filtering.
+        if not request.agent_groups:
+            others = [policy for family, policy in host.config.agents.items()
+                      if family != FAMILIES[host.host_family]]
+            if others and all('read-only' not in policy.profiles for policy in others):
+                raise Blocked('host disallows read-only consultation for all other agents')
+        for group in request.agent_groups:
+            policy = host.config.agents.get(group.family)
+            if policy and 'read-only' not in policy.profiles:
+                raise Blocked('host disallows read-only consultation for ' + group.family)
     if outside_git is not None:
         _require_codex_recipients(host, args, outside_git)
     label = getattr(args, 'label', None)
@@ -557,7 +594,8 @@ def _parse_args_request(args):
         if assignment is None:
             raise Blocked('request is required: ' + FORM_HINT)
         text = ''
-    return parse_request(text, assignment)
+    return replace(parse_request(text, assignment),
+                   explicit_consultation=getattr(args, 'kind', None) == 'consultation')
 
 
 def _status_document(host, args):
@@ -570,12 +608,15 @@ def _run(args):
     if args.status:
         _emit(core.status(load_host(args, need_identity=False)), ensure_ascii=False, indent=1)
         return 0
-    host = load_host(args, create_state=not args.dry_run, outside_git_ok=not args.adopt_cli_session)
-    request = _request(args)
     if args.adopt_cli_session:
-        session_id = core.adopt(host, request, args.adopt_cli_session)
+        if args.kind == 'consultation':
+            raise Blocked('consultation cannot adopt an external session with unknown prior permissions')
+        host = load_host(args, create_state=not args.dry_run)
+        session_id = core.adopt(host, _request(args), args.adopt_cli_session)
         _emit({'schema_version': 1, 'status': 'COMPLETED', 'session_id': session_id})
         return 0
+    request = _request(args)
+    host = load_host(args, create_state=not args.dry_run, outside_git_ok=True, request=request)
     if args.dry_run:
         document = dry_run(request, host)
         _emit(document)
