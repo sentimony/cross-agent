@@ -28,7 +28,11 @@ read-only profile limits future runs but says nothing about earlier external run
    check and the reservation is refused with `TARGET_CHANGED`: run it again. A run counts when its
    reviewer turn ended: it completed, or it failed or was blocked after the provider session
    answered (a `BLOCKED` answer, an owner adapter refusal, a recorded provider session ID).
-   Incompatible identities block resume. Write each launched run's registry `session_id`
+   Incompatible identities block resume. If the registry is corrupt, any named
+   resume (including an execution run) exits 2 before dispatch. Check the top-level
+   `BLOCKED` status and `INCOMPATIBLE_SESSION: CORRUPT_REGISTRY` reason before
+   looking for per-recipient `results`.
+   Write each launched run's registry `session_id`
    (and `cli_session_id` when known), the role and the status into the host's own journal
    at launch, not afterwards: resuming a session later needs the ID, and `--status` lists
    every session of the repository.

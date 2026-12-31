@@ -348,6 +348,25 @@ class RunTests(CliFixture):
         self.assertIn('consultation', doc['reason'])
         self.assertFalse((self.state() / 'registry' / 'registry.json').exists())
 
+    def test_corrupt_registry_blocks_named_resume_before_dispatch(self):
+        args = [*self.brief(), 'codex sol low']
+        _, run = self.run_cli('run', *args)
+        sid = run['results'][0]['session_id']
+        registry = self.state() / 'registry' / 'registry.json'
+        registry.write_text('{')
+        marker = self.root / 'dispatched'
+        (self.bin / 'codex').write_text(
+            '#!/usr/bin/env python3\nfrom pathlib import Path\nPath(__file__).resolve().parents[1].joinpath("dispatched").touch()\n')
+        for flags in ([], ['--kind', 'consultation']):
+            with self.subTest(flags=flags):
+                result, doc = self.run_cli('run', '--session', sid, *flags, *args)
+                self.assertEqual(result.returncode, 2, doc)
+                self.assertEqual(doc['status'], 'BLOCKED')
+                self.assertEqual(doc['reason'], 'INCOMPATIBLE_SESSION: CORRUPT_REGISTRY')
+                self.assertNotIn('results', doc)
+                self.assertFalse(marker.exists())
+                self.assertEqual(registry.read_text(), '{')
+
     def test_explicit_consultation_resume_and_legacy_registry(self):
         base = self.git(self.repo, 'rev-parse', 'HEAD').decode().strip()
         (self.root / 'brief.txt').write_text('RESUME_FIXTURE')

@@ -5,6 +5,9 @@ other AI coding agents.
 
 Version: `v0.0.22`
 
+The plugin version tracks the last release. The skill table lists the source
+version for the next release.
+
 ## Plugins
 
 | Plugin | Version | Skills |
@@ -41,12 +44,12 @@ Version: `v0.0.22`
    2026-11-10 the three-manifest layout installed from the branch with Claude Code
    2.1.322 and Codex 0.167.0 (both skills at 0.0.7); invocation and Antigravity are not
    checked.
-6. Pass `--kind consultation` for read-only consultations, including on execution hosts.
-   Since `v0.0.8` an execution run defaults to the `full` profile; `--mode no-network` or
+6. Since `v0.0.8` an execution run defaults to the `full` profile; `--mode no-network` or
    `--mode read-only` narrows it. `run`, `status`, `adopt`, `init-host`, `cancel` and `wait`
    build the host JSON from the repository; `show <file>` prints the answer text of a saved run; Antigravity models stay unavailable until a
    live probe.
-7. An execution run can produce a Git patch from a dedicated linked worktree. Pass its
+7. Pass `--kind consultation` for read-only consultations, including on execution hosts.
+8. An execution run can produce a Git patch from a dedicated linked worktree. Pass its
    starting commit as `--patch-base` and read the [patch capture contract](skills/cross-agent/protocol.md#patch-capture).
 
 ## Install
